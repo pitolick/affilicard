@@ -28,7 +28,7 @@
 		"@testing-library/react": "^16.3.3",
 		"@testing-library/user-event": "^14.6.13",
 		"@wordpress/env": "^11.16.0",
-		"@wordpress/scripts": "^33.0.0",
+		"@wordpress/scripts": "^37.2.0",
 		"eslint": "^10.15.0",
 		"prettier": "^3.10.1"
 	},
