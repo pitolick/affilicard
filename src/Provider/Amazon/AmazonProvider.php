@@ -303,6 +303,9 @@ final class AmazonProvider implements ProviderInterface, BatchFetchingProvider, 
 	 * API に届いた呼び出しを日次集計に足し、429 / 403（適格販売の不足）なら account を止め、
 	 * 200 なら停止を解く。API から応答を受け取らなかった呼び出し（通信断・認証前の失敗。上限を消費しない）は数えない。
 	 *
+	 * 結果も 1 つ数える（ApiUsage の succeeded / rate_limited / not_eligible / failed）。応答を読めない 200 は、
+	 * 取得としては失敗なので failed に数える（停止は解く。上限・利用条件には当たっていないため）。
+	 *
 	 * 停止の起点は応答を受け取った時刻（$respondedAt）。呼ぶ前の時刻を使うと、応答を待つ間に
 	 * 短い停止が切れてしまう。停止を解くかどうかはリクエストを送った時刻（$startedAt）で決める
 	 * （AccountPause::recordSuccess）。
@@ -318,6 +321,10 @@ final class AmazonProvider implements ProviderInterface, BatchFetchingProvider, 
 			ApiUsage::record( $account, ApiUsage::KIND_CALLS, $now, $requests );
 		}
 		if ( $res['error'] ) {
+			// 401 を受けた後の再送が通信断になった（上限は消費した）。
+			if ( $requests > 0 ) {
+				ApiUsage::record( $account, ApiUsage::KIND_FAILED, $now );
+			}
 			return;
 		}
 		$code    = $res['code'];
@@ -335,6 +342,7 @@ final class AmazonProvider implements ProviderInterface, BatchFetchingProvider, 
 			AccountPause::recordNotEligible( $account, $now );
 			return;
 		}
+		ApiUsage::record( $account, 200 === $code && is_array( $decoded ) ? ApiUsage::KIND_SUCCEEDED : ApiUsage::KIND_FAILED, $now );
 		if ( 200 === $code ) {
 			AccountPause::recordSuccess( $account, $startedAt, $now );
 		}

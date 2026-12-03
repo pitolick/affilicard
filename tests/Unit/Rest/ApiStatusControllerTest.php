@@ -8,6 +8,7 @@ use Affilicard\Account\AmazonAccount;
 use Affilicard\Account\DmmAccount;
 use Affilicard\Queue\AccountPause;
 use Affilicard\Queue\ApiUsage;
+use Affilicard\Queue\PriceFreshnessLog;
 use Affilicard\Queue\PauseHistory;
 use Affilicard\Rest\ApiStatusController;
 use Affilicard\Tests\Unit\Support\InMemoryOptions;
@@ -89,6 +90,18 @@ final class ApiStatusControllerTest extends TestCase {
 		$this->setApiLogSettings( true, 30 );
 		ApiUsage::record( 'amazon', ApiUsage::KIND_CALLS, $now, 3 );
 		ApiUsage::record( 'amazon', ApiUsage::KIND_RATE_LIMITED, $now );
+		ApiUsage::record( 'amazon', ApiUsage::KIND_SUCCEEDED, $now );
+		ApiUsage::record( 'amazon', ApiUsage::KIND_FAILED, $now );
+		PriceFreshnessLog::recordPass(
+			'amazon',
+			array(
+				'offers'    => 12,
+				'stale'     => 2,
+				'unfetched' => 1,
+			),
+			$now - 60,
+			$now - 60 - 10800
+		);
 		AccountPause::recordRateLimited( 'amazon', $now - 7200 );
 		AccountPause::recordSuccess( 'amazon', $now - 3600, $now - 3500 );
 		AccountPause::recordNotEligible( 'amazon', $now - 100 );
@@ -121,9 +134,25 @@ final class ApiStatusControllerTest extends TestCase {
 					'calls'        => 3,
 					'rate_limited' => 1,
 					'not_eligible' => 0,
+					'succeeded'    => 1,
+					'failed'       => 1,
 				),
 			),
 			$amazon['usage']
+		);
+		$this->assertSame(
+			array(
+				array(
+					'date'            => wp_date( 'Y-m-d', $now - 60 ),
+					'passes'          => 1,
+					'offers_max'      => 12,
+					'stale_max'       => 2,
+					'unfetched_max'   => 1,
+					'max_gap_seconds' => 10800,
+					'last_pass_at'    => gmdate( 'c', $now - 60 ),
+				),
+			),
+			$amazon['freshness']
 		);
 		$this->assertSame(
 			array(
@@ -159,6 +188,7 @@ final class ApiStatusControllerTest extends TestCase {
 
 		$dmm = $data['accounts'][1];
 		$this->assertSame( array(), $dmm['usage'] );
+		$this->assertSame( array(), $dmm['freshness'] );
 		$this->assertSame( array(), $dmm['pauses'] );
 		$this->assertNull( $dmm['current_pause'] );
 	}
@@ -239,13 +269,24 @@ final class ApiStatusControllerTest extends TestCase {
 	public function test_応答のキーは決まったものだけ(): void {
 		AccountPause::recordRateLimited( 'amazon', time() - 60 );
 		ApiUsage::record( 'amazon', ApiUsage::KIND_CALLS, time() );
+		PriceFreshnessLog::recordPass(
+			'amazon',
+			array(
+				'offers'    => 1,
+				'stale'     => 0,
+				'unfetched' => 0,
+			),
+			time(),
+			null
+		);
 
 		$data   = $this->controller()->show( new WP_REST_Request() )->data;
 		$amazon = $data['accounts'][0];
 
 		$this->assertSame( array( 'logging', 'timezone', 'generated_at', 'accounts' ), array_keys( $data ) );
-		$this->assertSame( array( 'code', 'label', 'usage', 'pauses', 'current_pause' ), array_keys( $amazon ) );
-		$this->assertSame( array( 'date', 'calls', 'rate_limited', 'not_eligible' ), array_keys( $amazon['usage'][0] ) );
+		$this->assertSame( array( 'code', 'label', 'usage', 'freshness', 'pauses', 'current_pause' ), array_keys( $amazon ) );
+		$this->assertSame( array( 'date', 'calls', 'rate_limited', 'not_eligible', 'succeeded', 'failed' ), array_keys( $amazon['usage'][0] ) );
+		$this->assertSame( array( 'date', 'passes', 'offers_max', 'stale_max', 'unfetched_max', 'max_gap_seconds', 'last_pass_at' ), array_keys( $amazon['freshness'][0] ) );
 		$this->assertSame( array( 'reason', 'status', 'started', 'last_failed_at', 'failures', 'ended' ), array_keys( $amazon['pauses'][0] ) );
 		$this->assertSame( array( 'reason', 'since', 'until', 'updated', 'active' ), array_keys( $amazon['current_pause'] ) );
 	}

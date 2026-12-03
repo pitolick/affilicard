@@ -6,7 +6,7 @@ namespace Affilicard\Queue;
 use Affilicard\Settings\GeneralSettings;
 
 /**
- * API の利用記録（ApiUsage の日次集計・PauseHistory の停止の履歴）をまとめて扱う。
+ * API の利用記録（ApiUsage の日次集計・PauseHistory の停止の履歴・PriceFreshnessLog の価格の鮮度）をまとめて扱う。
  *
  * - 設定「記録を残す日数」を短くして保存したら、その場で古い記録を捨てる（次に記録されるまで待たない。
  *   記録を OFF にしている間や呼び出しの無い account では書き込みが起きず、古い記録が残り続けるため）。
@@ -52,17 +52,23 @@ final class ApiLog {
 		foreach ( self::storedAccounts() as $account ) {
 			ApiUsage::prune( $account, $now );
 			PauseHistory::prune( $account, $now );
+			PriceFreshnessLog::prune( $account, $now );
 		}
 	}
 
 	/**
 	 * すべての account の記録を消す（今の停止＝AccountPause の記録は消さない）。
+	 *
+	 * 掃引の途中の集計（FreshnessTally）も消す。残すと、消す前に数えた件数が次に終わった周回の記録に
+	 * 戻ってくる。消した後の周回は続きの位置が分からないので記録せず、次の先頭からの周回から記録し直す。
 	 */
 	public static function deleteAll(): void {
 		foreach ( self::storedAccounts() as $account ) {
 			ApiUsage::delete( $account );
 			PauseHistory::delete( $account );
+			PriceFreshnessLog::delete( $account );
 		}
+		delete_option( FreshnessTally::OPTION_KEY );
 	}
 
 	/**
@@ -76,7 +82,7 @@ final class ApiLog {
 			return array();
 		}
 		$accounts = array();
-		foreach ( array( ApiUsage::OPTION_PREFIX, PauseHistory::OPTION_PREFIX ) as $prefix ) {
+		foreach ( array( ApiUsage::OPTION_PREFIX, PauseHistory::OPTION_PREFIX, PriceFreshnessLog::OPTION_PREFIX ) as $prefix ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- option 名の前方一致の一覧は API が無い。値は delete_option / get_option で扱う。
 			$names = $wpdb->get_col(
 				$wpdb->prepare(

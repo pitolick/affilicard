@@ -7,7 +7,7 @@ use Affilicard\Settings\GeneralSettings;
 use Affilicard\Util\OptionCache;
 
 /**
- * account ごとの API 呼び出しの日次集計（呼び出し回数・429・403）。
+ * account ごとの API 呼び出しの日次集計（呼び出し回数・429・403・成功・そのほかの失敗）。
  *
  * 1 日の上限がある API（Amazon Creators API）で、上限に対してどれだけ使っているか、上限に
  * 当たっているかを更新キューの画面と `GET /affilicard/v1/api-status` で見えるようにするためのもの。
@@ -21,6 +21,10 @@ use Affilicard\Util\OptionCache;
  *   （目安の数として使う）。リクエスト内キャッシュの古さで落とすことはない。
  *
  * 集計は「API に届いた呼び出し」だけを数える（通信断・認証前の失敗は API の上限を消費しない）。
+ * `calls` は届いたリクエストの数（401 でトークンを取り直して再送したら 2）。残りは 1 回の取得の結果で 1 つずつ数える:
+ * `succeeded`（200 で応答を読めた）・`rate_limited`（429）・`not_eligible`（403 の利用条件）・`failed`（それ以外。
+ * 5xx・そのほかの 4xx・応答を読めない 200・再送の途中の通信断など）。保存済みと同じ認証情報での接続テストも
+ * 1 回の取得として数える（上限を消費するため）。
  * option に保存する（autoload しない）。
  */
 final class ApiUsage {
@@ -30,8 +34,10 @@ final class ApiUsage {
 	public const KIND_CALLS        = 'calls';
 	public const KIND_RATE_LIMITED = 'rate_limited';
 	public const KIND_NOT_ELIGIBLE = 'not_eligible';
+	public const KIND_SUCCEEDED    = 'succeeded';
+	public const KIND_FAILED       = 'failed';
 
-	private const KINDS = array( self::KIND_CALLS, self::KIND_RATE_LIMITED, self::KIND_NOT_ELIGIBLE );
+	private const KINDS = array( self::KIND_CALLS, self::KIND_RATE_LIMITED, self::KIND_NOT_ELIGIBLE, self::KIND_SUCCEEDED, self::KIND_FAILED );
 
 	/**
 	 * @param int $count 足す回数（401 でトークンを取り直して再送したときは 2 回ぶん）。
@@ -54,7 +60,7 @@ final class ApiUsage {
 	/**
 	 * その日（サイトのタイムゾーン）の集計。記録が無ければすべて 0。
 	 *
-	 * @return array{calls: int, rate_limited: int, not_eligible: int}
+	 * @return array{calls: int, rate_limited: int, not_eligible: int, succeeded: int, failed: int}
 	 */
 	public static function forDay( string $account, int $now ): array {
 		$days = self::load( $account );
@@ -64,7 +70,7 @@ final class ApiUsage {
 	/**
 	 * 残す日数の内側の記録を、日付の古い順に返す（記録の無い日は含めない）。
 	 *
-	 * @return list<array{date: string, calls: int, rate_limited: int, not_eligible: int}>
+	 * @return list<array{date: string, calls: int, rate_limited: int, not_eligible: int, succeeded: int, failed: int}>
 	 */
 	public static function days( string $account, int $now ): array {
 		$rows = array();
@@ -109,8 +115,8 @@ final class ApiUsage {
 	/**
 	 * 残す日数の内側の日だけを、日付の新しい順に返す。
 	 *
-	 * @param array<string, array{calls: int, rate_limited: int, not_eligible: int}> $days
-	 * @return array<string, array{calls: int, rate_limited: int, not_eligible: int}>
+	 * @param array<string, array{calls: int, rate_limited: int, not_eligible: int, succeeded: int, failed: int}> $days
+	 * @return array<string, array{calls: int, rate_limited: int, not_eligible: int, succeeded: int, failed: int}>
 	 */
 	private static function withinRetention( array $days, int $now ): array {
 		$cutoff = self::retentionCutoffDate( $now );
@@ -125,7 +131,7 @@ final class ApiUsage {
 	}
 
 	/**
-	 * @return array<string, array{calls: int, rate_limited: int, not_eligible: int}>
+	 * @return array<string, array{calls: int, rate_limited: int, not_eligible: int, succeeded: int, failed: int}>
 	 */
 	private static function load( string $account ): array {
 		$raw = get_option( self::OPTION_PREFIX . $account, array() );
@@ -147,13 +153,15 @@ final class ApiUsage {
 	}
 
 	/**
-	 * @return array{calls: int, rate_limited: int, not_eligible: int}
+	 * @return array{calls: int, rate_limited: int, not_eligible: int, succeeded: int, failed: int}
 	 */
 	private static function empty(): array {
 		return array(
 			self::KIND_CALLS        => 0,
 			self::KIND_RATE_LIMITED => 0,
 			self::KIND_NOT_ELIGIBLE => 0,
+			self::KIND_SUCCEEDED    => 0,
+			self::KIND_FAILED       => 0,
 		);
 	}
 }

@@ -186,6 +186,8 @@ final class QueueControllerTest extends TestCase {
 				'calls'        => 42,
 				'rate_limited' => 3,
 				'not_eligible' => 0,
+				'succeeded'    => 0,
+				'failed'       => 0,
 			),
 			$data['summary']['rakuten']['api_usage_today']
 		);

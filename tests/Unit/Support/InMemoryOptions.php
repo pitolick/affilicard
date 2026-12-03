@@ -116,6 +116,17 @@ trait InMemoryOptions {
 	}
 
 	/**
+	 * 設定（affilicard_general）の API の利用記録の項目を、別のリクエストが保存したものとして保存先だけに書く
+	 * （このワーカーのリクエスト内キャッシュは古いまま残す）。
+	 */
+	private function setApiLogSettingsFromAnotherWorker( bool $enabled, int $retentionDays ): void {
+		$this->options[ \Affilicard\Settings\GeneralSettings::OPTION_KEY ] = array(
+			'api_log_enabled'        => $enabled,
+			'api_log_retention_days' => $retentionDays,
+		);
+	}
+
+	/**
 	 * 設定（affilicard_general）の API の利用記録の項目を保存する。
 	 */
 	private function setApiLogSettings( bool $enabled, int $retentionDays ): void {

@@ -288,6 +288,8 @@ final class AccountPauseTest extends TestCase {
 				'calls'        => 2,
 				'rate_limited' => 1,
 				'not_eligible' => 0,
+				'succeeded'    => 0,
+				'failed'       => 0,
 			),
 			ApiUsage::forDay( 'amazon', 8 * $day )
 		);
