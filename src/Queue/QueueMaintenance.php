@@ -5,6 +5,7 @@ namespace Affilicard\Queue;
 
 use Affilicard\Platform\PlatformConfig;
 use Affilicard\PostType\ProductPostType;
+use Affilicard\Pricing\FetchStatus;
 use Affilicard\Pricing\LegacyOffer;
 use Affilicard\Pricing\ListingEligibility;
 use Affilicard\Pricing\OfferSelector;
@@ -13,6 +14,7 @@ use Affilicard\Provider\ProviderRegistry;
 use Affilicard\Repository\ProductRepositoryInterface;
 use Affilicard\Settings\GeneralSettings;
 use Affilicard\Stocktake\StocktakePolicy;
+use Affilicard\Util\ScalarField;
 
 /**
  * 掃引（sweep）: 公開中の商品をカーソル順に走査し、自動更新対象 listing を account 別の
@@ -78,7 +80,12 @@ final class QueueMaintenance {
 		 * 求めるために使う。final class のため Mockery でモック不可（実インスタンス＋WP
 		 * 関数スタブでテストする）。
 		 */
-		private RateLimiter $rateLimiter = new RateLimiter()
+		private RateLimiter $rateLimiter = new RateLimiter(),
+		/**
+		 * 掃引の 1 周ごとに、価格を出せない購入リンクを数える（PriceFreshnessLog）。null なら数えない
+		 * （Plugin の掃引ハンドラが渡す。積む判定とは独立）。
+		 */
+		private ?FreshnessTally $freshness = null
 	) {}
 
 	/**
@@ -129,6 +136,7 @@ final class QueueMaintenance {
 	 */
 	public function sweep( int $maxProducts = 200 ): bool {
 		$after = $this->cursor->get();
+		$this->freshness?->begin( $after );
 
 		// カーソルより後ろの ID だけを取る。PHP 側で filter すると取得済みの先頭に
 		// カーソル以前の商品が含まれるぶん 1 回に進む件数が目減りし、カーソルが末尾に
@@ -222,6 +230,9 @@ final class QueueMaintenance {
 				continue;
 			}
 
+			// この商品の、account ごとの自動更新の購入リンクの数・そのうち鮮度切れの数（FreshnessTally）。
+			$freshnessCounts = array();
+
 			foreach ( $product['listings'] as $listing ) {
 				if ( ! is_array( $listing ) ) {
 					continue;
@@ -244,13 +255,6 @@ final class QueueMaintenance {
 					continue;
 				}
 
-				// API の上限（429）・利用条件（403）で止めている account は積まない。積んでも
-				// ハンドラが再開時刻まで積み直すだけで、掃引のたびに同じ listing の積み直しが
-				// 溜まる。再開後の掃引（カーソルが一周して戻ってきたとき）で拾い直す。
-				if ( AccountPause::until( $account, $now ) > 0 ) {
-					continue;
-				}
-
 				// v4.0.0: 判定対象は listing 自身ではなく OfferSelector が選んだ購入リンク
 				// （表示中の offer）。選択結果が空（offers が空）なら更新すべき購入リンクが
 				// 無いためスキップする。
@@ -270,6 +274,34 @@ final class QueueMaintenance {
 					LegacyOffer::offersWithFallback( $listing ),
 					GeneralSettings::fallbackOnTerminal()
 				);
+
+				// 価格を出せない購入リンクを数える。止めている account の商品も数えるので、下の停止の
+				// 判定より前に置く（止まっている間に価格が切れていくのを数えたい）。恒久失敗（ストア側から
+				// 消えた）と自動取得の対象外（ID が無い等の設定の問題）の購入リンクは、取得が止まったせいで
+				// 価格を出せないのではないので数えない。
+				$counts = $freshnessCounts[ $account ] ?? array(
+					'offers' => 0,
+					'stale'  => 0,
+				);
+				foreach ( $targets as $offer ) {
+					$status = ScalarField::string( $offer, 'fetch_status' );
+					if ( FetchStatus::isTerminal( $status ) || FetchStatus::UNSUPPORTED === $status ) {
+						continue;
+					}
+					++$counts['offers'];
+					if ( ! PriceFreshness::isVerifiedFresh( $offer, $def, $now ) ) {
+						++$counts['stale'];
+					}
+				}
+				$freshnessCounts[ $account ] = $counts;
+
+				// API の上限（429）・利用条件（403）で止めている account は積まない。積んでも
+				// ハンドラが再開時刻まで積み直すだけで、掃引のたびに同じ listing の積み直しが
+				// 溜まる。再開後の掃引（カーソルが一周して戻ってきたとき）で拾い直す。
+				if ( AccountPause::until( $account, $now ) > 0 ) {
+					continue;
+				}
+
 				if ( array() === $targets ) {
 					continue;
 				}
@@ -322,6 +354,8 @@ final class QueueMaintenance {
 					$buckets[ $account ] = array();
 				}
 			}
+
+			$this->freshness?->addProduct( $id, $freshnessCounts );
 		}
 
 		// 端数を流す（バッチサイズに満たなかった残り）。完全バッチ（上のループ内）と
@@ -347,6 +381,7 @@ final class QueueMaintenance {
 		}
 
 		$completed = ! $capped && null === $firstUnconfirmedId && count( $ids ) < $maxProducts;
+		$this->freshness?->finish( $completed, $now );
 		if ( $completed ) {
 			$this->cursor->clear();
 			update_option( self::OPTION_LAST_COMPLETED, gmdate( 'c' ), false );

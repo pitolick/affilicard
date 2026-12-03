@@ -435,6 +435,8 @@ final class AmazonProviderTest extends TestCase {
 		$usage = ApiUsage::forDay( 'amazon', time() );
 		$this->assertSame( 1, $usage['calls'] );
 		$this->assertSame( 1, $usage['rate_limited'] );
+		$this->assertSame( 0, $usage['succeeded'] );
+		$this->assertSame( 0, $usage['failed'] );
 		// 停止に入ったことを 1 回だけメールで知らせる。
 		$this->assertCount( 1, $this->mails );
 		$this->assertSame( 'admin@example.test', $this->mails[0][0] );
@@ -456,6 +458,58 @@ final class AmazonProviderTest extends TestCase {
 		$this->assertSame( AccountPause::REASON_NOT_ELIGIBLE, $pause['reason'] );
 		$this->assertEqualsWithDelta( time() + 21600, $pause['until'], 2 );
 		$this->assertSame( 1, ApiUsage::forDay( 'amazon', time() )['not_eligible'] );
+		$this->assertSame( 0, ApiUsage::forDay( 'amazon', time() )['failed'] );
+	}
+
+	public function test_200で応答を読めたら成功と数える(): void {
+		$this->stubCredentials();
+		$client = $this->client();
+		$client->shouldReceive( 'getItems' )->once()->andReturn( self::ok( array( self::item() ) ) );
+
+		( new AmazonProvider( $client ) )->fetch( 'B008ODF84I', array() );
+
+		$usage = ApiUsage::forDay( 'amazon', time() );
+		$this->assertSame( 1, $usage['succeeded'] );
+		$this->assertSame( 0, $usage['failed'] );
+	}
+
+	/**
+	 * 5xx・上限と利用条件以外の 4xx・応答を読めない 200 は、取得としては失敗（価格を取り直せていない）。
+	 *
+	 * @dataProvider otherFailures
+	 * @param array<string, mixed>|null $decoded
+	 */
+	public function test_429と403の利用条件以外の失敗はfailedと数える( int $code, ?array $decoded ): void {
+		$this->stubCredentials();
+		$client = $this->client();
+		$client->shouldReceive( 'getItems' )->once()->andReturn(
+			array(
+				'error'   => false,
+				'code'    => $code,
+				'decoded' => $decoded,
+			)
+		);
+
+		( new AmazonProvider( $client ) )->fetch( 'B008ODF84I', array() );
+
+		$usage = ApiUsage::forDay( 'amazon', time() );
+		$this->assertSame( 1, $usage['calls'] );
+		$this->assertSame( 1, $usage['failed'] );
+		$this->assertSame( 0, $usage['succeeded'] );
+		$this->assertSame( 0, $usage['rate_limited'] );
+		$this->assertSame( 0, $usage['not_eligible'] );
+	}
+
+	/**
+	 * @return array<string, array{int, array<string, mixed>|null}>
+	 */
+	public static function otherFailures(): array {
+		return array(
+			'500'        => array( 500, null ),
+			'400'        => array( 400, array( 'reason' => 'InvalidParameterValue' ) ),
+			'403 のほかの理由' => array( 403, array( 'reason' => 'AccessDenied' ) ),
+			'読めない 200'   => array( 200, null ),
+		);
 	}
 
 	public function test_止める時刻を過ぎて取れたら停止の記録を消す(): void {
@@ -493,6 +547,7 @@ final class AmazonProviderTest extends TestCase {
 
 		$this->assertNull( AccountPause::get( 'amazon' ) );
 		$this->assertSame( 0, ApiUsage::forDay( 'amazon', time() )['calls'] );
+		$this->assertSame( 0, ApiUsage::forDay( 'amazon', time() )['failed'] );
 	}
 
 	public function test_200でitemsに無いASINは恒久失敗(): void {
@@ -715,6 +770,7 @@ final class AmazonProviderTest extends TestCase {
 		$this->assertFalse( $result->isHit() );
 		$this->assertFalse( $result->isTerminalMiss() );
 		$this->assertSame( 1, ApiUsage::forDay( 'amazon', time() )['calls'] );
+		$this->assertSame( 1, ApiUsage::forDay( 'amazon', time() )['failed'] );
 		$this->assertNull( AccountPause::get( 'amazon' ) );
 	}
 

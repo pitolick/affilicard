@@ -30,6 +30,7 @@ use Affilicard\Queue\BatchRefreshHandler;
 use Affilicard\Queue\BatchSizer;
 use Affilicard\Pricing\PriceFreshness;
 use Affilicard\Queue\Enqueuer;
+use Affilicard\Queue\FreshnessTally;
 use Affilicard\Queue\OfferPromotionTrigger;
 use Affilicard\Queue\PublishTrigger;
 use Affilicard\Queue\QueueJobsPage;
@@ -255,7 +256,8 @@ final class Plugin {
 					$sweepEnqueuer,
 					$providers,
 					sweepLeadSeconds: PriceFreshness::sweepLeadSeconds( GeneralSettings::refreshIntervalHours() ),
-					depthCap: $depthCap
+					depthCap: $depthCap,
+					freshness: new FreshnessTally()
 				);
 				self::handleSweepAction( GeneralSettings::isQueuePaused(), $maintenance, $sweepEnqueuer );
 			}

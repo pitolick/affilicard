@@ -8,6 +8,8 @@ use Affilicard\Provider\ProviderRegistry;
 use Affilicard\Provider\Rakuten\RakutenProvider;
 use Affilicard\Queue\AccountPause;
 use Affilicard\Queue\Enqueuer;
+use Affilicard\Queue\FreshnessTally;
+use Affilicard\Queue\PriceFreshnessLog;
 use Affilicard\Queue\QueueMaintenance;
 use Affilicard\Queue\SweepCursor;
 use Affilicard\Repository\ProductRepositoryInterface;
@@ -1872,5 +1874,172 @@ final class QueueMaintenanceTest extends TestCase {
 
 		$this->assertTrue( $result );
 		$this->assertConditionsMet();
+	}
+
+	/**
+	 * FreshnessTally を渡して 1 回 sweep し、書いた option を返す。
+	 *
+	 * @param array<int, list<array<string, mixed>>> $listingsByPostId
+	 * @param array<string, mixed>|null              $tallyState 掃引の前に保存されていた集計
+	 * @return array<string, mixed>
+	 */
+	private function sweepWithFreshness( array $listingsByPostId, ?array $tallyState = null ): array {
+		$this->stubCursor( 0 );
+		$this->stubGeneralSettings();
+		$this->stubQueueDepth( 0 );
+		$this->stubFilterCleanup();
+		$this->stubRakutenPlatform();
+		WP_Mock::userFunction( 'get_posts' )->andReturn( array_keys( $listingsByPostId ) );
+		WP_Mock::userFunction( 'get_transient' )->andReturn( false );
+		WP_Mock::userFunction( 'as_schedule_single_action' )->andReturn( 1 );
+		WP_Mock::userFunction( 'delete_option' )->andReturn( true );
+		WP_Mock::userFunction( 'wp_date' )->andReturnUsing(
+			static fn( $format, $ts ) => ( new \DateTimeImmutable( '@' . $ts ) )->setTimezone( wp_timezone() )->format( $format )
+		);
+		WP_Mock::userFunction( 'get_option' )
+			->with( FreshnessTally::OPTION_KEY, array() )
+			->andReturn( $tallyState ?? array() );
+		WP_Mock::userFunction( 'get_option' )
+			->with( Mockery::pattern( '/^affilicard_price_freshness_/' ), array() )
+			->andReturn( array() );
+		$saved = array();
+		WP_Mock::userFunction( 'update_option' )->andReturnUsing(
+			function ( $key, $value ) use ( &$saved ) {
+				$saved[ $key ] = $value;
+				return true;
+			}
+		);
+
+		$repo = Mockery::mock( ProductRepositoryInterface::class );
+		foreach ( $listingsByPostId as $id => $listings ) {
+			$repo->shouldReceive( 'find' )->with( $id )->andReturn( $this->product( $id, $listings ) );
+		}
+
+		( new QueueMaintenance( $repo, new Enqueuer(), $this->registry(), new SweepCursor(), freshness: new FreshnessTally() ) )->sweep();
+
+		return $saved;
+	}
+
+	/**
+	 * @param array<string, mixed> $offer
+	 * @return list<array<string, mixed>>
+	 */
+	private static function rakutenListing( array $offer ): array {
+		return array(
+			array(
+				'platform'    => 'rakuten-kobo',
+				'enabled'     => true,
+				'update_mode' => 'auto',
+				'auto_update' => true,
+				'offers'      => array(
+					array_merge(
+						array(
+							'external_id'     => 'deadbeef01',
+							'price'           => '500',
+							'last_fetched_at' => gmdate( 'c', time() - 3600 ),
+						),
+						$offer
+					),
+				),
+			),
+		);
+	}
+
+	public function test_sweep_周回が終わったら価格を出せない購入リンクの数を記録する(): void {
+		$now   = time();
+		$saved = $this->sweepWithFreshness(
+			array(
+				10 => self::rakutenListing( array( 'last_verified_at' => gmdate( 'c', $now - 3600 ) ) ),
+				11 => self::rakutenListing( array( 'last_verified_at' => gmdate( 'c', $now - 30 * 3600 ) ) ),
+				// 一度も確かめていない購入リンクも価格を出せない。
+				12 => self::rakutenListing( array() ),
+				// 恒久失敗（ストアから消えた）・自動取得の対象外（設定の問題）は数えない。
+				13 => self::rakutenListing(
+					array(
+						'fetch_status'     => 'terminal',
+						'last_verified_at' => gmdate( 'c', $now - 30 * 3600 ),
+					)
+				),
+				14 => self::rakutenListing( array( 'fetch_status' => 'unsupported' ) ),
+				// 手動の listing は自動更新の対象外なので数えない。
+				15 => array(
+					array(
+						'platform'    => 'rakuten-kobo',
+						'enabled'     => true,
+						'update_mode' => 'manual',
+						'offers'      => array( array( 'price' => '100' ) ),
+					),
+				),
+			),
+			array( 'last_pass_at' => $now - 3 * 3600 )
+		);
+
+		$row = $saved[ PriceFreshnessLog::OPTION_PREFIX . 'rakuten' ][ wp_date( 'Y-m-d', $now ) ] ?? null;
+		$this->assertNotNull( $row );
+		$this->assertSame( 1, $row['passes'] );
+		$this->assertSame( 3, $row['offers_max'] );
+		$this->assertSame( 2, $row['stale_max'] );
+		$this->assertEqualsWithDelta( 3 * 3600, $row['max_gap_seconds'], 5 );
+		$this->assertSame( 0, $saved[ FreshnessTally::OPTION_KEY ]['counted_through'] );
+	}
+
+	public function test_sweep_止めているaccountの商品も鮮度を数える(): void {
+		$this->pauseOptions[ AccountPause::OPTION_PREFIX . 'rakuten' ] = array(
+			'until'  => time() + 3600,
+			'reason' => AccountPause::REASON_NOT_ELIGIBLE,
+			'since'  => time() - 30 * 3600,
+			'streak' => 5,
+		);
+
+		$saved = $this->sweepWithFreshness(
+			array( 10 => self::rakutenListing( array( 'last_verified_at' => gmdate( 'c', time() - 30 * 3600 ) ) ) )
+		);
+
+		$row = $saved[ PriceFreshnessLog::OPTION_PREFIX . 'rakuten' ][ wp_date( 'Y-m-d', time() ) ];
+		$this->assertSame( 1, $row['stale_max'] );
+		// 初めての周回なので、前の周回からの間隔は分からない。
+		$this->assertNull( $row['max_gap_seconds'] );
+	}
+
+	public function test_sweep_周回の途中なら記録せず集計を持ち越す(): void {
+		$this->stubCursor( 0 );
+		$this->stubGeneralSettings();
+		$this->stubQueueDepth( 0 );
+		$this->stubFilterCleanup();
+		$this->stubRakutenPlatform();
+		WP_Mock::userFunction( 'get_posts' )->andReturn( array( 10 ) );
+		WP_Mock::userFunction( 'get_transient' )->andReturn( false );
+		WP_Mock::userFunction( 'as_schedule_single_action' )->andReturn( 1 );
+		WP_Mock::userFunction( 'get_option' )->with( FreshnessTally::OPTION_KEY, array() )->andReturn( array() );
+		$saved = array();
+		WP_Mock::userFunction( 'update_option' )->andReturnUsing(
+			function ( $key, $value ) use ( &$saved ) {
+				$saved[ $key ] = $value;
+				return true;
+			}
+		);
+		$repo = Mockery::mock( ProductRepositoryInterface::class );
+		$repo->shouldReceive( 'find' )->with( 10 )->andReturn(
+			$this->product( 10, self::rakutenListing( array( 'last_verified_at' => gmdate( 'c', time() - 30 * 3600 ) ) ) )
+		);
+
+		// maxProducts=1 で 1 件読んだので、続きがある（未完走）。
+		$result = ( new QueueMaintenance( $repo, new Enqueuer(), $this->registry(), new SweepCursor(), freshness: new FreshnessTally() ) )->sweep( 1 );
+
+		$this->assertFalse( $result );
+		$this->assertSame(
+			array(
+				'counted_through' => 10,
+				'accounts'        => array(
+					'rakuten' => array(
+						'offers' => 1,
+						'stale'  => 1,
+					),
+				),
+				'last_pass_at'    => null,
+			),
+			$saved[ FreshnessTally::OPTION_KEY ]
+		);
+		$this->assertArrayNotHasKey( PriceFreshnessLog::OPTION_PREFIX . 'rakuten', $saved );
 	}
 }

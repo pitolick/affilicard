@@ -7,6 +7,7 @@ use Affilicard\Queue\AccountPause;
 use Affilicard\Queue\ApiLog;
 use Affilicard\Queue\ApiUsage;
 use Affilicard\Queue\PauseHistory;
+use Affilicard\Queue\PriceFreshnessLog;
 use Affilicard\Settings\GeneralSettings;
 use Affilicard\Tests\Unit\Support\InMemoryOptions;
 use Mockery;
@@ -54,6 +55,7 @@ final class ApiLogTest extends TestCase {
 		foreach ( array( 'amazon', 'retired' ) as $account ) {
 			$this->assertSame( array( '1970-01-06' ), array_keys( $this->options[ ApiUsage::OPTION_PREFIX . $account ] ) );
 			$this->assertSame( array(), $this->options[ PauseHistory::OPTION_PREFIX . $account ] );
+			$this->assertSame( array( '1970-01-06' ), array_keys( $this->options[ PriceFreshnessLog::OPTION_PREFIX . $account ] ) );
 		}
 	}
 
@@ -103,23 +105,31 @@ final class ApiLogTest extends TestCase {
 		foreach ( array( 'amazon', 'retired' ) as $account ) {
 			$this->assertArrayNotHasKey( ApiUsage::OPTION_PREFIX . $account, $this->options );
 			$this->assertArrayNotHasKey( PauseHistory::OPTION_PREFIX . $account, $this->options );
+			$this->assertArrayNotHasKey( PriceFreshnessLog::OPTION_PREFIX . $account, $this->options );
 			$this->assertArrayHasKey( AccountPause::OPTION_PREFIX . $account, $this->options, '今の停止（価格更新を止める記録）は消さない' );
 		}
 	}
 
 	public function test_storedAccountsは記録を保存しているaccountを重複なく返す(): void {
 		$this->seed( 'amazon' );
-		$this->options[ PauseHistory::OPTION_PREFIX . 'history-only' ] = array();
+		$this->options[ PauseHistory::OPTION_PREFIX . 'history-only' ]        = array();
+		$this->options[ PriceFreshnessLog::OPTION_PREFIX . 'freshness-only' ] = array();
 
-		$this->assertSame( array( 'amazon', 'history-only' ), ApiLog::storedAccounts() );
+		$this->assertSame( array( 'amazon', 'history-only', 'freshness-only' ), ApiLog::storedAccounts() );
 	}
 
 	/**
-	 * 1 日目と 6 日目の日次集計、1 日目に終わった停止の履歴、今の停止の記録を置く。
+	 * 1 日目と 6 日目の日次集計・価格の鮮度、1 日目に終わった停止の履歴、今の停止の記録を置く。
 	 */
 	private function seed( string $account ): void {
 		ApiUsage::record( $account, ApiUsage::KIND_CALLS, 0 );
 		ApiUsage::record( $account, ApiUsage::KIND_CALLS, 5 * self::DAY );
+		$counts = array(
+			'offers' => 1,
+			'stale'  => 0,
+		);
+		PriceFreshnessLog::recordPass( $account, $counts, 0, null );
+		PriceFreshnessLog::recordPass( $account, $counts, 5 * self::DAY, 0 );
 		AccountPause::recordRateLimited( $account, 0 );
 		AccountPause::recordSuccess( $account, 10, 10 );
 		$this->options[ AccountPause::OPTION_PREFIX . $account ] = array(

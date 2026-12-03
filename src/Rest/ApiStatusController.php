@@ -8,6 +8,7 @@ use Affilicard\Queue\AccountPause;
 use Affilicard\Queue\ApiLog;
 use Affilicard\Queue\ApiUsage;
 use Affilicard\Queue\PauseHistory;
+use Affilicard\Queue\PriceFreshnessLog;
 use Affilicard\Settings\GeneralSettings;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -15,13 +16,14 @@ use WP_REST_Response;
 /**
  * `/affilicard/v1/api-status` — account ごとの API の利用記録と停止の履歴。
  *
- * - GET: 日次集計（ApiUsage）・停止の履歴（PauseHistory）・今の停止（AccountPause）を返す読み取り専用の口。
+ * - GET: 日次集計（ApiUsage）・価格の鮮度（PriceFreshnessLog）・停止の履歴（PauseHistory）・今の停止（AccountPause）を
+ *   返す読み取り専用の口。
  *   管理画面の外（サイトの運用スクリプト等）から API の状態を確かめられるよう、既定では `edit_posts`
  *   （投稿者以上）で読める。認証情報や価格は含めない。`affilicard_api_status_capability` フィルタで
  *   必要な権限を変えられる。
  * - DELETE: 記録をすべて消す（manage_options）。記録を OFF にしても今ある記録は残るため、消す操作は別に置く。
  *
- * 時刻は ISO 8601（UTC）、日付（usage[].date）はサイトのタイムゾーンで区切った日付。
+ * 時刻は ISO 8601（UTC）、日付（usage[].date・freshness[].date）はサイトのタイムゾーンで区切った日付。
  */
 final class ApiStatusController {
 
@@ -78,6 +80,10 @@ final class ApiStatusController {
 				'code'          => $code,
 				'label'         => null !== $definition ? $definition->label() : $code,
 				'usage'         => ApiUsage::days( $code, $now ),
+				'freshness'     => array_map(
+					static fn( array $day ): array => array_merge( $day, array( 'last_pass_at' => self::iso( $day['last_pass_at'] ) ) ),
+					PriceFreshnessLog::days( $code, $now )
+				),
 				'pauses'        => array_map(
 					static fn( array $entry ): array => self::pauseEntry( $entry, $current ),
 					PauseHistory::entries( $code, $now )

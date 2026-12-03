@@ -37,16 +37,18 @@
 | `Affilicard\Provider\Amazon\AmazonProvider` | Amazon Creators API（`getItems`・最大 10 ASIN/リクエスト。トークンは `AmazonCreatorsClient` が transient にキャッシュ）。Kindle と Prime Video の両方を取る（応答の種類で動画を見分け、¥0→「見放題」・有料は最安値＋`price_from`） |
 | `Affilicard\Provider\BatchFetchingProvider` | 複数商品を 1 リクエストで取れる Provider の任意インターフェース（`BatchRefreshHandler` がまとめ取得に使う） |
 | `Affilicard\Queue\AccountPause` | API の上限（429）・利用条件（403）で account の価格更新を止める期間の記録（`affilicard_account_pause_{account}`）。Provider が書き、キューのハンドラ・掃引が読んで呼び出しを止める。停止に入ったら管理者へメール（同じ理由では 24 時間に 1 回まで）。停止の始まり・終わりを `PauseHistory` に渡す |
-| `Affilicard\Queue\ApiUsage` | account ごとの日別 API 呼び出し回数・429/403 回数（`affilicard_api_usage_{account}`）。設定「API の利用記録を残す」（`api_log_enabled`）が OFF なら数えない。残す日数は設定 `api_log_retention_days`（1〜365・既定 7） |
+| `Affilicard\Queue\ApiUsage` | account ごとの日別 API 呼び出し回数・429/403・成功（`succeeded`）・そのほかの失敗（`failed`）の回数（`affilicard_api_usage_{account}`）。設定「API の利用記録を残す」（`api_log_enabled`）が OFF なら数えない。残す日数は設定 `api_log_retention_days`（1〜365・既定 7） |
 | `Affilicard\Queue\PauseHistory` | `AccountPause` の停止の始まり・続き・終わりの履歴（`affilicard_pause_history_{account}`）。1 回の停止は (reason, since) で見分ける。記録の ON/OFF・残す日数は `ApiUsage` と同じ設定。終わりを見ていない停止に時刻を付けない |
-| `Affilicard\Queue\ApiLog` | 利用記録（`ApiUsage` + `PauseHistory`）の一括操作。残す日数を短くして保存したらその場で切り詰め、「記録を消す」で消す（OFF にしても今ある記録は消さない）。対象の account は option の前方一致で探す |
+| `Affilicard\Queue\PriceFreshnessLog` | account ごとの「価格を出せない購入リンク」の日次記録（`affilicard_price_freshness_{account}`）。掃引の 1 周ごとに、自動更新の購入リンクの数・そのうち表示期限切れの数（恒久失敗・自動取得の対象外は除く）・周回の間隔を残す。記録の ON/OFF・残す日数は `ApiUsage` と同じ設定 |
+| `Affilicard\Queue\FreshnessTally` | 掃引（カーソル方式で分割実行）の途中の集計を持ち越し（`affilicard_freshness_tally`）、周回が終わったら `PriceFreshnessLog` に書く。巻き戻しで同じ商品を二重に数えない |
+| `Affilicard\Queue\ApiLog` | 利用記録（`ApiUsage` + `PauseHistory` + `PriceFreshnessLog`）の一括操作。残す日数を短くして保存したらその場で切り詰め、「記録を消す」で消す（OFF にしても今ある記録は消さない）。対象の account は option の前方一致で探す |
 | `Affilicard\Rest\RestController` | `affilicard/v1` 名前空間のルート集約 |
 | `Affilicard\Rest\ProductSchema` | Product CRUD の REST schema + sanitize |
 | `Affilicard\Rest\ProductsController` | `/products` CRUD + search |
 | `Affilicard\Rest\SettingsController` | `/settings` GET/PUT |
 | `Affilicard\Rest\PlatformsController` | `/platforms` GET/PUT |
 | `Affilicard\Rest\CredentialsController` | `/platforms/{code}/credentials` + `/test-connection` |
-| `Affilicard\Rest\ApiStatusController` | `/api-status` GET（利用記録・停止の履歴・今の停止。既定 `edit_posts`、`affilicard_api_status_capability` フィルタで変更可）/ DELETE（記録を消す・`manage_options`） |
+| `Affilicard\Rest\ApiStatusController` | `/api-status` GET（利用記録・価格の鮮度・停止の履歴・今の停止。既定 `edit_posts`、`affilicard_api_status_capability` フィルタで変更可）/ DELETE（記録を消す・`manage_options`） |
 | `Affilicard\Settings\GeneralSettings` | `affilicard_general` option ハンドリング |
 | `Affilicard\Settings\PlatformsSettings` | `PlatformConfig` の REST wrapper |
 | `Affilicard\Settings\DashboardWidget` | WP ダッシュボードに Fallback 件数表示 |
