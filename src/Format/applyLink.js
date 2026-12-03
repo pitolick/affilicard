@@ -49,3 +49,21 @@ export function isSameRecord(before, now) {
 		before.end === now.end
 	);
 }
+
+/**
+ * 商品を取り直したあとに付ける。本文か選択が変わっていたら null（付けない）。
+ *
+ * 付ける先は取り直したあとの今の値にする。取り直す前の値に付けると、その間に足した
+ * 太字などの書式が消えるため。
+ *
+ * @param {Object} before     取り直す前の値
+ * @param {Object} now        今の値
+ * @param {Object} attributes 書式の属性
+ * @return {Object|null} 新しい値。付けないときは null
+ */
+export function applyAfterFetch(before, now, attributes) {
+	if (!isSameRecord(before, now)) {
+		return null;
+	}
+	return applyProductLink(now, attributes);
+}

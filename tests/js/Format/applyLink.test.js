@@ -1,5 +1,9 @@
 import { create, toHTMLString } from '@wordpress/rich-text';
-import { applyProductLink, isSameRecord } from '../../../src/Format/applyLink';
+import {
+	applyAfterFetch,
+	applyProductLink,
+	isSameRecord,
+} from '../../../src/Format/applyLink';
 
 // toHTMLString が書式の tagName / 属性名を引けるよう、使う書式を登録しておく
 import { registerFormatType } from '@wordpress/rich-text';
@@ -67,5 +71,34 @@ describe('isSameRecord', () => {
 		expect(isSameRecord(a, { text: 'abcd', start: 0, end: 2 })).toBe(false);
 		expect(isSameRecord(a, { text: 'abc', start: 1, end: 2 })).toBe(false);
 		expect(isSameRecord(a, null)).toBe(false);
+	});
+});
+
+describe('applyAfterFetch', () => {
+	it('取り直している間に足した太字は残したまま付ける', () => {
+		const before = { ...create({ html: '作品名です' }), start: 0, end: 3 };
+		// 取り直している間に、同じ範囲へ太字を足した
+		const now = {
+			...create({ html: '<strong>作品名</strong>です' }),
+			start: 0,
+			end: 3,
+		};
+		const html = toHTMLString({
+			value: applyAfterFetch(before, now, attributes),
+		});
+		expect(html).toContain('class="affilicard-link"');
+		expect(html).toMatch(/<strong>.*作品名.*<\/strong>/);
+	});
+
+	it('本文や選択が変わっていたら付けない', () => {
+		const before = { ...create({ html: '作品名です' }), start: 0, end: 3 };
+		const typed = {
+			...create({ html: '作品名です。追記' }),
+			start: 0,
+			end: 3,
+		};
+		expect(applyAfterFetch(before, typed, attributes)).toBeNull();
+		const moved = { ...before, start: 1 };
+		expect(applyAfterFetch(before, moved, attributes)).toBeNull();
 	});
 });

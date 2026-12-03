@@ -20,7 +20,7 @@ import { Popover } from '@wordpress/components';
 import { ProductPicker } from './ProductPicker';
 import { getProduct } from '../Admin/api/products';
 import { resolveLinkAttributes } from './linkAttributes';
-import { FORMAT_NAME, applyProductLink, isSameRecord } from './applyLink';
+import { FORMAT_NAME, applyAfterFetch } from './applyLink';
 
 export { FORMAT_NAME };
 
@@ -90,16 +90,22 @@ function Edit({ isActive, value, onChange, contentRef }) {
 								product,
 								getProduct
 							);
-							// 閉じた・別の商品を選んだ・本文や選択が変わったときは付けない
-							// （取り直す前の値で上書きすると、書き足した文字が消える）
-							if (
-								pendingRef.current !== token ||
-								!isSameRecord(before, valueRef.current)
-							) {
+							// 閉じた・別の商品を選んだときは付けない
+							if (pendingRef.current !== token) {
+								return;
+							}
+							// 本文や選択が変わっていたら付けない。付けるときは今の値に付ける
+							// （取り直す前の値で上書きすると、その間の書き足しや書式が消える）
+							const next = applyAfterFetch(
+								before,
+								valueRef.current,
+								attributes
+							);
+							if (!next) {
 								return;
 							}
 							pendingRef.current = null;
-							onChange(applyProductLink(before, attributes));
+							onChange(next);
 							setOpen(false);
 						}}
 					/>
