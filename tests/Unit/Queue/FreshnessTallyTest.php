@@ -223,4 +223,33 @@ final class FreshnessTallyTest extends TestCase {
 
 		$this->assertSame( 2, PriceFreshnessLog::days( 'amazon', self::HOUR )[0]['stale_max'] );
 	}
+
+	public function test_記録がOFFの間に始まった呼び出しを含む周回は記録しない(): void {
+		$tally = new FreshnessTally();
+		$tally->begin( 0 );
+		$tally->addProduct( 3, self::counts( 'amazon', 1, 1 ) );
+		$tally->finish( false, 0, 3 );
+
+		// 周回の途中で OFF にした。この間に数えた件数を、ON に戻した後の記録に入れない。
+		$this->setApiLogSettings( false, 7 );
+		$tally = new FreshnessTally();
+		$tally->begin( 3 );
+		$tally->addProduct( 7, self::counts( 'amazon', 5, 5 ) );
+		$tally->finish( false, self::HOUR, 7 );
+
+		$this->setApiLogSettings( true, 7 );
+		$tally = new FreshnessTally();
+		$tally->begin( 7 );
+		$tally->finish( true, 2 * self::HOUR, 0 );
+
+		$this->assertSame( array(), PriceFreshnessLog::days( 'amazon', 2 * self::HOUR ) );
+		$this->assertSame( 2 * self::HOUR, $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_at'] );
+
+		// 次の先頭からの周回は記録する。
+		$tally = new FreshnessTally();
+		$tally->begin( 0 );
+		$tally->addProduct( 3, self::counts( 'amazon', 1, 0 ) );
+		$tally->finish( true, 5 * self::HOUR, 0 );
+		$this->assertSame( 3 * self::HOUR, PriceFreshnessLog::days( 'amazon', 5 * self::HOUR )[0]['max_gap_seconds'] );
+	}
 }

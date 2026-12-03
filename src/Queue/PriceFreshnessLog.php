@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Affilicard\Queue;
 
 use Affilicard\Settings\GeneralSettings;
+use Affilicard\Util\OptionCache;
 
 /**
  * account ごとの「価格を出せない購入リンク」の日次記録（掃引の 1 周ごとに数えた結果）。
@@ -44,6 +45,8 @@ final class PriceFreshnessLog {
 		if ( ! GeneralSettings::isApiLogEnabled() ) {
 			return;
 		}
+		// 別のプロセスで「記録を消す」を押した後に、長く動くワーカーが覚えている消す前の記録を書き戻さない。
+		OptionCache::forget( self::OPTION_PREFIX . $account );
 		$days = self::load( $account );
 		$date = wp_date( 'Y-m-d', $now );
 		$row  = $days[ $date ] ?? null;

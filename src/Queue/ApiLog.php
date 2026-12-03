@@ -58,6 +58,9 @@ final class ApiLog {
 
 	/**
 	 * すべての account の記録を消す（今の停止＝AccountPause の記録は消さない）。
+	 *
+	 * 掃引の途中の集計（FreshnessTally）も消す。残すと、消す前に数えた件数が次に終わった周回の記録に
+	 * 戻ってくる。消した後の周回は続きの位置が分からないので記録せず、次の先頭からの周回から記録し直す。
 	 */
 	public static function deleteAll(): void {
 		foreach ( self::storedAccounts() as $account ) {
@@ -65,6 +68,7 @@ final class ApiLog {
 			PauseHistory::delete( $account );
 			PriceFreshnessLog::delete( $account );
 		}
+		delete_option( FreshnessTally::OPTION_KEY );
 	}
 
 	/**

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Affilicard\Queue;
 
+use Affilicard\Settings\GeneralSettings;
 use Affilicard\Util\OptionCache;
 
 /**
@@ -15,8 +16,10 @@ use Affilicard\Util\OptionCache;
  * 集計を空にして数え直す。前の周回が終わった時刻（`last_pass_at`）は、周回と周回の間隔を記録するために残す。
  *
  * 次に読み始める位置（`next_cursor`）も残し、掃引のカーソルと食い違ったら（周回の途中でこのクラスを
- * 入れた更新・古い版へ戻して上げ直した等）、その周回は先頭から数えていないので記録しない（`partial`）。
- * 記録すると、カーソルより手前の鮮度切れが抜けて少なく出る。
+ * 入れた更新・古い版へ戻して上げ直した・「記録を消す」で集計を消した等）、その周回は先頭から数えていないので
+ * 記録しない（`partial`）。記録すると、カーソルより手前の鮮度切れが抜けて少なく出る。
+ * 記録を OFF にしていた間に数えた件数も残さない（OFF のまま呼び出しが始まった周回は記録しない。
+ * PauseHistory が OFF の間に始まった停止を記録しないのと同じ扱い）。周回の時刻だけは進める。
  *
  * 書くのは掃引だけ（一度に 1 つしか動かない）。option に保存する（autoload しない）。
  */
@@ -42,11 +45,13 @@ final class FreshnessTally {
 		$this->state = self::load();
 		if ( $cursorAfter <= 0 ) {
 			$this->state = self::emptyState( $this->state['last_pass_at'] );
-			return;
-		}
-		if ( $this->state['next_cursor'] !== $cursorAfter ) {
+		} elseif ( $this->state['next_cursor'] !== $cursorAfter ) {
 			// 前回の続きではない（先頭から数えていない）。この周回は記録しない。
 			$this->state            = self::emptyState( null );
+			$this->state['partial'] = true;
+		}
+		if ( ! GeneralSettings::isApiLogEnabled() ) {
+			// 記録が OFF の間に数えた件数を、ON に戻した後に終わった周回の記録に入れない。
 			$this->state['partial'] = true;
 		}
 	}

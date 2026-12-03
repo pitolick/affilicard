@@ -6,6 +6,7 @@ namespace Affilicard\Tests\Unit\Queue;
 use Affilicard\Queue\AccountPause;
 use Affilicard\Queue\ApiLog;
 use Affilicard\Queue\ApiUsage;
+use Affilicard\Queue\FreshnessTally;
 use Affilicard\Queue\PauseHistory;
 use Affilicard\Queue\PriceFreshnessLog;
 use Affilicard\Settings\GeneralSettings;
@@ -108,6 +109,32 @@ final class ApiLogTest extends TestCase {
 			$this->assertArrayNotHasKey( PriceFreshnessLog::OPTION_PREFIX . $account, $this->options );
 			$this->assertArrayHasKey( AccountPause::OPTION_PREFIX . $account, $this->options, '今の停止（価格更新を止める記録）は消さない' );
 		}
+	}
+
+	public function test_deleteAllは掃引の途中の集計も消し_消す前の件数を次の周回の記録に戻さない(): void {
+		// 周回の途中（続きは 5 から）で「記録を消す」を押した。
+		$tally = new FreshnessTally();
+		$tally->begin( 0 );
+		$tally->addProduct(
+			5,
+			array(
+				'amazon' => array(
+					'offers'    => 9,
+					'stale'     => 9,
+					'unfetched' => 0,
+				),
+			)
+		);
+		$tally->finish( false, 0, 5 );
+
+		ApiLog::deleteAll();
+		$this->assertArrayNotHasKey( FreshnessTally::OPTION_KEY, $this->options );
+
+		// 続きを読んで周回を終えても、消す前の件数は書かない（先頭から数えていないので記録しない）。
+		$tally = new FreshnessTally();
+		$tally->begin( 5 );
+		$tally->finish( true, self::DAY, 0 );
+		$this->assertSame( array(), PriceFreshnessLog::days( 'amazon', self::DAY ) );
 	}
 
 	public function test_storedAccountsは記録を保存しているaccountを重複なく返す(): void {

@@ -138,4 +138,15 @@ final class PriceFreshnessLogTest extends TestCase {
 			PriceFreshnessLog::days( 'amazon', 3 * self::DAY )
 		);
 	}
+
+	public function test_書く前に読み直し_別のプロセスで消した記録を書き戻さない(): void {
+		PriceFreshnessLog::recordPass( 'amazon', self::counts( 3, 1 ), self::DAY, null );
+
+		// 別のプロセスで「記録を消す」を押した。このプロセスのキャッシュには消す前の記録が残っている。
+		unset( $this->options[ PriceFreshnessLog::OPTION_PREFIX . 'amazon' ] );
+
+		PriceFreshnessLog::recordPass( 'amazon', self::counts( 2, 0 ), 3 * self::DAY, null );
+
+		$this->assertSame( array( '1970-01-04' ), array_keys( $this->options[ PriceFreshnessLog::OPTION_PREFIX . 'amazon' ] ) );
+	}
 }
