@@ -42,8 +42,11 @@ function Edit({ isActive, value, onChange, contentRef }) {
 	const [open, setOpen] = useState(false);
 	// 今の値（商品を取り直している間に本文が変わったかを見る）と、待っている取り直し
 	const valueRef = useRef(value);
-	valueRef.current = value;
 	const pendingRef = useRef(null);
+	// ref への書き込みは確定した render の値だけにする（render 中には書かない）
+	useEffect(() => {
+		valueRef.current = value;
+	}, [value]);
 	useEffect(
 		() => () => {
 			pendingRef.current = null;
