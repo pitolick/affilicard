@@ -207,10 +207,11 @@ final class Uninstall {
 			delete_option( 'affilicard_ratelimit_' . $account );
 		}
 
-		// API の上限での一時停止（Queue\AccountPause）・その通知の時刻・日次集計（Queue\ApiUsage）。
+		// API の上限での一時停止（Queue\AccountPause）・その通知の時刻・日次集計（Queue\ApiUsage）・
+		// 停止の履歴（Queue\PauseHistory）。
 		// 登録から外れた account のぶんも残さないよう、前方一致でまとめて消す。リテラルで持つ理由は
 		// 上と同じ（vendor/ 不在フォールバックでは当該クラスが未 autoload）。
-		foreach ( array( 'affilicard_account_pause_', 'affilicard_pause_notified_', 'affilicard_api_usage_' ) as $prefix ) {
+		foreach ( array( 'affilicard_account_pause_', 'affilicard_pause_notified_', 'affilicard_api_usage_', 'affilicard_pause_history_' ) as $prefix ) {
 			self::deleteOptionsByPrefix( $prefix );
 		}
 

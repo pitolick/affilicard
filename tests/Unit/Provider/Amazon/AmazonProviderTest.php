@@ -11,6 +11,8 @@ use Mockery;
 use Mockery\MockInterface;
 use Affilicard\Queue\AccountPause;
 use Affilicard\Queue\ApiUsage;
+use Affilicard\Queue\PauseHistory;
+use Affilicard\Settings\GeneralSettings;
 use WP_Mock;
 use WP_Mock\Tools\TestCase;
 
@@ -58,7 +60,9 @@ final class AmazonProviderTest extends TestCase {
 	private array $mails = array();
 
 	private function stubPauseStore(): void {
-		foreach ( array( AccountPause::OPTION_PREFIX . 'amazon', AccountPause::NOTIFIED_OPTION_PREFIX . 'amazon', ApiUsage::OPTION_PREFIX . 'amazon' ) as $key ) {
+		// 設定（API の利用記録を残すか・日数）は未保存＝既定（記録する・7 日）。
+		$keys = array( GeneralSettings::OPTION_KEY, AccountPause::OPTION_PREFIX . 'amazon', AccountPause::NOTIFIED_OPTION_PREFIX . 'amazon', ApiUsage::OPTION_PREFIX . 'amazon', PauseHistory::OPTION_PREFIX . 'amazon' );
+		foreach ( $keys as $key ) {
 			WP_Mock::userFunction( 'get_option' )
 				->with( $key, \Mockery::any() )
 				->andReturnUsing( fn( $k, $default ) => $this->options[ $k ] ?? $default );
@@ -765,6 +769,33 @@ final class AmazonProviderTest extends TestCase {
 		$provider->fetch( 'B008ODF84I', array() );
 
 		$this->assertSame( 1030 + 90, AccountPause::get( 'amazon' )['until'] );
+	}
+
+	/**
+	 * 停止の履歴には、429 を受けた時刻（応答の時刻）で始まりを、200 を受けた時刻（応答の時刻）で終わりを残す。
+	 */
+	public function test_停止の履歴は応答を受け取った時刻で始まりと終わりを残す(): void {
+		$this->stubCredentials();
+		$client = $this->client();
+		$client->shouldReceive( 'getItems' )->twice()->andReturn(
+			array(
+				'error'   => false,
+				'code'    => 429,
+				'decoded' => array( 'retryAfterSeconds' => 60 ),
+			),
+			self::ok( array( self::item() ) )
+		);
+
+		$provider = new AmazonProvider( $client, self::clock( array( 1000, 1030, 2000, 2007 ) ) );
+		$provider->fetch( 'B008ODF84I', array() );
+		$provider->fetch( 'B008ODF84I', array() );
+
+		$entries = PauseHistory::entries( 'amazon', 2007 );
+		$this->assertCount( 1, $entries );
+		$this->assertSame( AccountPause::REASON_RATE_LIMITED, $entries[0]['reason'] );
+		$this->assertSame( 1030, $entries[0]['started'] );
+		$this->assertSame( 2007, $entries[0]['ended'] );
+		$this->assertSame( PauseHistory::END_RECOVERED, $entries[0]['end'] );
 	}
 
 	/**

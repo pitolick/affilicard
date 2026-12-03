@@ -1,0 +1,211 @@
+<?php
+declare(strict_types=1);
+
+namespace Affilicard\Tests\Unit\Rest;
+
+use Affilicard\Account\AccountRegistry;
+use Affilicard\Account\AmazonAccount;
+use Affilicard\Account\DmmAccount;
+use Affilicard\Queue\AccountPause;
+use Affilicard\Queue\ApiUsage;
+use Affilicard\Queue\PauseHistory;
+use Affilicard\Rest\ApiStatusController;
+use Affilicard\Tests\Unit\Support\InMemoryOptions;
+use Mockery;
+use WP_Mock;
+use WP_Mock\Tools\TestCase;
+use WP_REST_Request;
+
+final class ApiStatusControllerTest extends TestCase {
+
+	use InMemoryOptions;
+
+	public function setUp(): void {
+		parent::setUp();
+		WP_Mock::setUp();
+		$this->stubOptions();
+		WP_Mock::userFunction( '__' )->andReturnUsing( static fn( $text ) => $text );
+		WP_Mock::userFunction( 'wp_mail' )->andReturn( true );
+		WP_Mock::userFunction( 'wp_timezone_string' )->andReturn( 'Asia/Tokyo' );
+	}
+
+	public function tearDown(): void {
+		WP_Mock::tearDown();
+		Mockery::close();
+		parent::tearDown();
+	}
+
+	public function test_GETとDELETEのルートを登録する(): void {
+		$controller = $this->controller();
+		WP_Mock::userFunction( 'register_rest_route' )
+			->once()
+			->with(
+				'affilicard/v1',
+				'/api-status',
+				Mockery::on(
+					static fn( array $routes ): bool => 'GET' === $routes[0]['methods']
+						&& array( $controller, 'canRead' ) === $routes[0]['permission_callback']
+						&& 'DELETE' === $routes[1]['methods']
+						&& array( $controller, 'canManageOptions' ) === $routes[1]['permission_callback']
+				)
+			);
+
+		$controller->registerRoutes( 'affilicard/v1' );
+
+		$this->assertConditionsMet();
+	}
+
+	public function test_読むのは既定でedit_posts(): void {
+		WP_Mock::userFunction( 'current_user_can' )->with( 'edit_posts' )->andReturn( true, false );
+
+		$this->assertTrue( $this->controller()->canRead() );
+		$this->assertFalse( $this->controller()->canRead() );
+	}
+
+	public function test_読むのに要る権限はフィルタで変えられる(): void {
+		WP_Mock::onFilter( ApiStatusController::CAPABILITY_FILTER )->with( 'edit_posts' )->reply( 'manage_options' );
+		WP_Mock::userFunction( 'current_user_can' )->with( 'manage_options' )->once()->andReturn( false );
+
+		$this->assertFalse( $this->controller()->canRead() );
+	}
+
+	public function test_フィルタが空や文字列以外を返したら誰にも読ませない(): void {
+		WP_Mock::onFilter( ApiStatusController::CAPABILITY_FILTER )->with( 'edit_posts' )->reply( '' );
+		WP_Mock::userFunction( 'current_user_can' )->never();
+
+		$this->assertFalse( $this->controller()->canRead() );
+	}
+
+	public function test_消すのはmanage_options(): void {
+		WP_Mock::userFunction( 'current_user_can' )->with( 'manage_options' )->once()->andReturn( true );
+
+		$this->assertTrue( $this->controller()->canManageOptions() );
+	}
+
+	public function test_GETは設定_日次集計_停止の履歴_今の停止を返す(): void {
+		$now = time();
+		$this->setApiLogSettings( true, 30 );
+		ApiUsage::record( 'amazon', ApiUsage::KIND_CALLS, $now, 3 );
+		ApiUsage::record( 'amazon', ApiUsage::KIND_RATE_LIMITED, $now );
+		AccountPause::recordRateLimited( 'amazon', $now - 7200 );
+		AccountPause::recordSuccess( 'amazon', $now - 3600, $now - 3500 );
+		AccountPause::recordNotEligible( 'amazon', $now - 100 );
+
+		$data = $this->controller()->show( new WP_REST_Request() )->data;
+
+		$this->assertSame(
+			array(
+				'enabled'        => true,
+				'retention_days' => 30,
+			),
+			$data['logging']
+		);
+		$this->assertSame( 'Asia/Tokyo', $data['timezone'] );
+		$this->assertSame( gmdate( 'c', $now ), $data['generated_at'] );
+		$this->assertSame( array( 'amazon', 'dmm' ), array_column( $data['accounts'], 'code' ) );
+
+		$amazon = $data['accounts'][0];
+		$this->assertSame( 'Amazon', $amazon['label'] );
+		$this->assertSame(
+			array(
+				array(
+					'date'         => gmdate( 'Y-m-d', $now ),
+					'calls'        => 3,
+					'rate_limited' => 1,
+					'not_eligible' => 0,
+				),
+			),
+			$amazon['usage']
+		);
+		$this->assertSame(
+			array(
+				array(
+					'reason'         => AccountPause::REASON_RATE_LIMITED,
+					'status'         => 'recovered',
+					'started'        => gmdate( 'c', $now - 7200 ),
+					'last_failed_at' => gmdate( 'c', $now - 7200 ),
+					'failures'       => 1,
+					'ended'          => gmdate( 'c', $now - 3500 ),
+				),
+				array(
+					'reason'         => AccountPause::REASON_NOT_ELIGIBLE,
+					'status'         => 'ongoing',
+					'started'        => gmdate( 'c', $now - 100 ),
+					'last_failed_at' => gmdate( 'c', $now - 100 ),
+					'failures'       => 1,
+					'ended'          => null,
+				),
+			),
+			$amazon['pauses']
+		);
+		$this->assertSame(
+			array(
+				'reason'  => AccountPause::REASON_NOT_ELIGIBLE,
+				'since'   => gmdate( 'c', $now - 100 ),
+				'until'   => gmdate( 'c', $now - 100 + 21600 ),
+				'updated' => gmdate( 'c', $now - 100 ),
+				'active'  => true,
+			),
+			$amazon['current_pause']
+		);
+
+		$dmm = $data['accounts'][1];
+		$this->assertSame( array(), $dmm['usage'] );
+		$this->assertSame( array(), $dmm['pauses'] );
+		$this->assertNull( $dmm['current_pause'] );
+	}
+
+	public function test_今の停止が無いのに終わりを記録していない停止はunknown(): void {
+		$now = time();
+		AccountPause::recordRateLimited( 'amazon', $now - 600 );
+		// 記録を OFF にしている間に解けた。
+		$this->setApiLogSettings( false, 7 );
+		AccountPause::recordSuccess( 'amazon', $now - 300, $now - 300 );
+
+		$data = $this->controller()->show( new WP_REST_Request() )->data;
+
+		$this->assertFalse( $data['logging']['enabled'] );
+		$this->assertSame( 'unknown', $data['accounts'][0]['pauses'][0]['status'] );
+		$this->assertNull( $data['accounts'][0]['current_pause'] );
+	}
+
+	public function test_再開してよい時刻を過ぎた停止はactiveがfalse(): void {
+		$now = time();
+		AccountPause::recordRateLimited( 'amazon', $now - 3600 );
+
+		$amazon = $this->controller()->show( new WP_REST_Request() )->data['accounts'][0];
+
+		$this->assertFalse( $amazon['current_pause']['active'] );
+		// 成功するまでは同じ停止が続いている。
+		$this->assertSame( 'ongoing', $amazon['pauses'][0]['status'] );
+	}
+
+	public function test_DELETEは登録済みaccountも含めて記録を消し_今の停止は残す(): void {
+		$now = time();
+		foreach ( array( 'amazon', 'dmm', 'rakuten' ) as $code ) {
+			ApiUsage::record( $code, ApiUsage::KIND_CALLS, $now );
+			AccountPause::recordRateLimited( $code, $now );
+		}
+		$registry = new AccountRegistry();
+		$registry->register( new AmazonAccount() );
+		$registry->register( new DmmAccount() );
+
+		// 自動更新の対象は amazon だけ。dmm は登録済み、rakuten はどちらでもない。
+		$response = ( new ApiStatusController( array( 'amazon' ), $registry ) )->destroy( new WP_REST_Request() );
+
+		$this->assertSame( array( 'ok' => true ), $response->data );
+		foreach ( array( 'amazon', 'dmm' ) as $code ) {
+			$this->assertArrayNotHasKey( ApiUsage::OPTION_PREFIX . $code, $this->options );
+			$this->assertArrayNotHasKey( PauseHistory::OPTION_PREFIX . $code, $this->options );
+			$this->assertArrayHasKey( AccountPause::OPTION_PREFIX . $code, $this->options );
+		}
+		$this->assertArrayHasKey( ApiUsage::OPTION_PREFIX . 'rakuten', $this->options );
+	}
+
+	private function controller(): ApiStatusController {
+		$registry = new AccountRegistry();
+		$registry->register( new AmazonAccount() );
+		$registry->register( new DmmAccount() );
+		return new ApiStatusController( array( 'amazon', 'dmm' ), $registry );
+	}
+}

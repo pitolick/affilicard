@@ -336,7 +336,7 @@ final class AmazonProvider implements ProviderInterface, BatchFetchingProvider, 
 			return;
 		}
 		if ( 200 === $code ) {
-			AccountPause::recordSuccess( $account, $startedAt );
+			AccountPause::recordSuccess( $account, $startedAt, $now );
 		}
 	}
 

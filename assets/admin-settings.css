@@ -113,6 +113,21 @@
 	min-width: 180px;
 }
 
+/* API の利用記録。日次集計は残す日数を長くすると行が増えるので、高さを抑えてスクロールさせる。 */
+#affilicard-settings-root .affilicard-api-log__account h4 {
+	margin: 0 0 8px;
+}
+
+#affilicard-settings-root .affilicard-api-log__scroll {
+	max-height: 240px;
+	overflow-y: auto;
+	margin-bottom: 12px;
+}
+
+#affilicard-settings-root .affilicard-api-log table {
+	width: 100%;
+}
+
 /* 一括操作ボタン群。上の設定セクションと詰まって見える（余白がない）という目視指摘に
    対応し、区切り線＋上下の余白で分離する。 */
 #affilicard-settings-root .affilicard-queue-panel__actions {

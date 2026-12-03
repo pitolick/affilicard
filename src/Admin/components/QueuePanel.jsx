@@ -15,6 +15,7 @@ import {
 	cancelPending,
 } from '../api/queue';
 import { fetchSettings, updateSettings } from '../api/settings';
+import { ApiLogPanel } from './ApiLogPanel';
 
 // affilicard 自身のサブメニュー（更新キュー・ジョブ一覧。QueueJobsPage が
 // Action Scheduler の一覧を affilicard-{account} スコープ・日本語で埋め込む）。
@@ -100,6 +101,21 @@ export function apiUsageText(usage, pause) {
 	return parts.join(' / ');
 }
 
+/**
+ * 「API の利用記録を残す日数」の入力を 1〜365 の整数にする。そうでなければ null。
+ *
+ * @param {string|number|undefined} value
+ * @return {number|null} 日数。
+ */
+export function parseApiLogRetentionDays(value) {
+	const text = String(value ?? '').trim();
+	if (!/^\d+$/.test(text)) {
+		return null;
+	}
+	const days = Number(text);
+	return days >= 1 && days <= 365 ? days : null;
+}
+
 export function QueuePanel() {
 	const [stats, setStats] = useState(null);
 	const [settings, setSettings] = useState(null);
@@ -107,6 +123,10 @@ export function QueuePanel() {
 	const [busy, setBusy] = useState(false);
 	const [notice, setNotice] = useState(null);
 	const [statsError, setStatsError] = useState(false);
+	// 設定を保存したら API の利用記録を読み直す（残す日数を短くすると古い記録が消えるため）。
+	const [apiLogReloadKey, setApiLogReloadKey] = useState(0);
+	// 保存済みの「API の利用記録を残す日数」。短くして保存するときに確かめるため。
+	const [savedRetentionDays, setSavedRetentionDays] = useState(null);
 	// 操作ボタン（未処理をキャンセル／失敗分を再試行 等）はパネル下部にあるが、結果通知は
 	// パネル上部に表示される。下部のボタンを押すとスクロールしないと通知が見えない、という
 	// 目視レビュー指摘に対応するため、通知が更新されたら通知要素をビューへスクロールする。
@@ -142,7 +162,12 @@ export function QueuePanel() {
 			// unhandled rejection を防ぐためだけに握る。
 		});
 		fetchSettings()
-			.then(setSettings)
+			.then((data) => {
+				setSettings(data);
+				setSavedRetentionDays(
+					parseApiLogRetentionDays(data?.api_log_retention_days)
+				);
+			})
 			.catch(() => setSettings({}));
 	}, [loadStats]);
 
@@ -266,16 +291,50 @@ export function QueuePanel() {
 	};
 
 	const onSaveSettings = async () => {
-		setSaving(true);
 		setNotice(null);
+		const retentionDays = parseApiLogRetentionDays(
+			settings.api_log_retention_days ?? 7
+		);
+		if (retentionDays === null) {
+			// 空のまま保存すると最短の 1 日として保存され、記録を消してしまうので保存しない。
+			setNotice({
+				type: 'error',
+				message: __(
+					'API の利用記録を残す日数は 1〜365 の整数で入力してください',
+					'affilicard'
+				),
+			});
+			return;
+		}
+		if (
+			savedRetentionDays !== null &&
+			retentionDays < savedRetentionDays &&
+			// eslint-disable-next-line no-alert
+			!window.confirm(
+				__(
+					'API の利用記録を残す日数を短くすると、それより古い記録をすぐに消します。保存しますか？',
+					'affilicard'
+				)
+			)
+		) {
+			return;
+		}
+		setSaving(true);
 		try {
 			// queue_paused は /pause 専用エンドポイント（setPaused）が単独で所有する。
 			// settings フォームの保存に含めると、mount 時に取得した古い
 			// queue_paused がサーバー側の array_merge で勝ってしまい、
 			// pause 状態を意図せず revert させてしまうため除外する。
 			const { queue_paused, ...payload } = settings;
-			const next = await updateSettings(payload);
+			const next = await updateSettings({
+				...payload,
+				api_log_retention_days: retentionDays,
+			});
 			setSettings(next);
+			setSavedRetentionDays(
+				parseApiLogRetentionDays(next?.api_log_retention_days)
+			);
+			setApiLogReloadKey((key) => key + 1);
 			setNotice({
 				type: 'success',
 				message: __('保存しました', 'affilicard'),
@@ -457,6 +516,32 @@ export function QueuePanel() {
 						})
 					}
 				/>
+				<ToggleControl
+					label={__('API の利用記録を残す', 'affilicard')}
+					help={__(
+						'日ごとの API 呼び出しの回数と、API の上限（429）・利用条件（403）で価格更新を止めた履歴を残します。オフにすると新しく記録しません（今ある記録は残ります）。',
+						'affilicard'
+					)}
+					checked={settings.api_log_enabled ?? true}
+					onChange={(checked) =>
+						updateSetting({ api_log_enabled: checked })
+					}
+				/>
+				<TextControl
+					label={__('API の利用記録を残す日数 (日)', 'affilicard')}
+					help={__(
+						'これより古い記録は自動で消します（1〜365 日・既定 7 日）。短くして保存すると、その場で古い記録を消します。',
+						'affilicard'
+					)}
+					type="number"
+					min={1}
+					max={365}
+					value={String(settings.api_log_retention_days ?? 7)}
+					onChange={(v) =>
+						// 入力途中（空など）もそのまま持ち、保存するときに確かめる。
+						updateSetting({ api_log_retention_days: v })
+					}
+				/>
 				<Button
 					variant="primary"
 					onClick={onSaveSettings}
@@ -467,6 +552,8 @@ export function QueuePanel() {
 						: __('保存', 'affilicard')}
 				</Button>
 			</div>
+
+			<ApiLogPanel reloadKey={apiLogReloadKey} />
 
 			<div className="affilicard-queue-panel__actions">
 				<Button

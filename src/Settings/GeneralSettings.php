@@ -34,10 +34,19 @@ final class GeneralSettings {
 		// ストアが成人向けと判定した商品のカードを R18 表示（18+ バッジ＋ぼかし）にする。
 		// R18 向けのサイトで使うときは OFF にすれば、商品ごとに外して回らずに済む。
 		'store_adult_r18'        => true,
+		// API の利用記録（日ごとの呼び出し・429・403 の回数と、上限・利用条件での停止の履歴）を残すか。
+		// OFF にしても今ある記録は消さない（新しく足さないだけ）。消すのは更新キュー画面のボタン。
+		'api_log_enabled'        => true,
+		// API の利用記録を残す日数（1〜365）。
+		'api_log_retention_days' => 7,
 	);
 
 	private const MIN_TTL = 60;
 	private const MAX_TTL = 2592000;
+
+	/** API の利用記録を残す日数の範囲。 */
+	public const API_LOG_RETENTION_MIN = 1;
+	public const API_LOG_RETENTION_MAX = 365;
 
 	/**
 	 * @return array<string, mixed>
@@ -84,6 +93,41 @@ final class GeneralSettings {
 	 */
 	public static function followsStoreAdultFlag(): bool {
 		return ! empty( self::get()['store_adult_r18'] );
+	}
+
+	/**
+	 * API の利用記録を残すか（既定 true）。
+	 *
+	 * API を呼ぶたびに読むので、get() を通さず保存値だけを見る（get() は商品タイプの一覧まで組み立てる）。
+	 * 保存時に sanitize() で bool にしてあるので、そのまま真偽で読める。
+	 */
+	public static function isApiLogEnabled(): bool {
+		$stored = get_option( self::OPTION_KEY, array() );
+		if ( ! is_array( $stored ) || ! array_key_exists( 'api_log_enabled', $stored ) ) {
+			return (bool) self::DEFAULTS['api_log_enabled'];
+		}
+		return (bool) $stored['api_log_enabled'];
+	}
+
+	/**
+	 * API の利用記録を残す日数（1〜365・既定 7）。isApiLogEnabled() と同じく保存値だけを見る。
+	 */
+	public static function apiLogRetentionDays(): int {
+		return self::retentionDaysFrom( get_option( self::OPTION_KEY, array() ) );
+	}
+
+	/**
+	 * 設定の値（affilicard_general の配列）から、API の利用記録を残す日数を取り出す。
+	 * 数でない・未設定なら既定値、範囲の外なら 1〜365 に収める。
+	 *
+	 * @param mixed $settings
+	 */
+	public static function retentionDaysFrom( $settings ): int {
+		$days = is_array( $settings ) ? ( $settings['api_log_retention_days'] ?? null ) : null;
+		if ( ! is_numeric( $days ) ) {
+			return (int) self::DEFAULTS['api_log_retention_days'];
+		}
+		return max( self::API_LOG_RETENTION_MIN, min( self::API_LOG_RETENTION_MAX, (int) $days ) );
 	}
 
 	public static function isQueuePaused(): bool {
@@ -218,6 +262,12 @@ final class GeneralSettings {
 			? rest_sanitize_boolean( $values['store_adult_r18'] )
 			: (bool) self::DEFAULTS['store_adult_r18'];
 
+		$api_log_enabled = isset( $values['api_log_enabled'] )
+			? rest_sanitize_boolean( $values['api_log_enabled'] )
+			: (bool) self::DEFAULTS['api_log_enabled'];
+
+		$api_log_retention_days = self::retentionDaysFrom( $values );
+
 		return array(
 			'cache_ttl_seconds'      => $ttl,
 			'default_product_type'   => $type,
@@ -234,6 +284,8 @@ final class GeneralSettings {
 			'stocktake_days'         => $stocktake_days,
 			'fallback_on_terminal'   => $fallback_on_terminal,
 			'store_adult_r18'        => $store_adult_r18,
+			'api_log_enabled'        => $api_log_enabled,
+			'api_log_retention_days' => $api_log_retention_days,
 		);
 	}
 }

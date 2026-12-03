@@ -23,6 +23,7 @@ use Affilicard\Provider\ProviderRegistry;
 use Affilicard\Provider\ProviderUiList;
 use Affilicard\Provider\Rakuten\RakutenProvider;
 use Affilicard\Queue\ActionSchedulerLoader;
+use Affilicard\Queue\ApiLog;
 use Affilicard\Queue\ActionSchedulerStore;
 use Affilicard\Queue\AutoCreateHandler;
 use Affilicard\Queue\BatchRefreshHandler;
@@ -38,6 +39,7 @@ use Affilicard\Queue\RateLimiter;
 use Affilicard\Queue\RefreshHandler;
 use Affilicard\Queue\RunnerClock;
 use Affilicard\Repository\ProductRepository;
+use Affilicard\Rest\ApiStatusController;
 use Affilicard\Rest\CardPreviewController;
 use Affilicard\Rest\CredentialsController;
 use Affilicard\Rest\PlatformsController;
@@ -173,9 +175,13 @@ final class Plugin {
 				$automaticAccountCodes,
 				new ActionSchedulerStore(),
 				$accounts
-			)
+			),
+			new ApiStatusController( $automaticAccountCodes, $accounts )
 		);
 		$rest->register();
+
+		// 設定で API の利用記録を残す日数を短くしたら、その場で古い記録を捨てる。
+		ApiLog::register( ApiLog::accountCodes( $automaticAccountCodes, $accounts ) );
 
 		// ブロックエディタ（core-data）からの保存は wp/v2 の meta 経由で listings を書き、
 		// ProductRepository::saveMeta() を通らない。身元を訂正された購入リンクの

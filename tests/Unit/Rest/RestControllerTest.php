@@ -9,6 +9,7 @@ use Affilicard\Queue\ActionSchedulerStore;
 use Affilicard\Queue\Enqueuer;
 use Affilicard\Queue\QueueStats;
 use Affilicard\Repository\ProductRepository;
+use Affilicard\Rest\ApiStatusController;
 use Affilicard\Rest\CardPreviewController;
 use Affilicard\Rest\CredentialsController;
 use Affilicard\Rest\PlatformsController;
@@ -42,7 +43,8 @@ final class RestControllerTest extends TestCase {
 			new CredentialsController( new ProviderRegistry(), new AccountRegistry() ),
 			new RefreshController( new ProductRepository(), new Enqueuer() ),
 			new CardPreviewController( new ProductRepository() ),
-			new QueueController( new QueueStats( array() ), array(), new ActionSchedulerStore(), new AccountRegistry() )
+			new QueueController( new QueueStats( array() ), array(), new ActionSchedulerStore(), new AccountRegistry() ),
+			new ApiStatusController( array(), new AccountRegistry() )
 		);
 
 		WP_Mock::expectActionAdded( 'rest_api_init', array( $controller, 'registerRoutes' ) );
@@ -57,9 +59,10 @@ final class RestControllerTest extends TestCase {
 		// refresh は 1 ルート
 		// preview は 1 ルート
 		// queue は 5 ルート（refresh-queue[GET+DELETE], pause, failed, retry-failed, cancel-pending）
+		// api-status は 1 ルート（GET+DELETE）
 		$call_count = 0;
 		WP_Mock::userFunction( 'register_rest_route' )
-			->times( 15 )
+			->times( 16 )
 			->andReturnUsing(
 				function ( $namespace, $route ) use ( &$call_count ) {
 					$call_count++;
@@ -71,8 +74,7 @@ final class RestControllerTest extends TestCase {
 
 		$controller->registerRoutes();
 
-		// /settings（管理者向け）と /editor-settings（編集画面向け）を分けたぶん 1 本増えている。
-		$this->assertSame( 15, $call_count );
+		$this->assertSame( 16, $call_count );
 		$this->assertConditionsMet();
 	}
 }

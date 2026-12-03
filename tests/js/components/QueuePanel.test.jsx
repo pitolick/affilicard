@@ -11,12 +11,14 @@
 
 jest.mock('../../../src/Admin/api/queue');
 jest.mock('../../../src/Admin/api/settings');
+jest.mock('../../../src/Admin/api/apiStatus');
 
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import {
 	QueuePanel,
 	apiPauseText,
 	apiUsageText,
+	parseApiLogRetentionDays,
 } from '../../../src/Admin/components/QueuePanel';
 import {
 	fetchQueueStats,
@@ -27,6 +29,7 @@ import {
 	cancelPending,
 } from '../../../src/Admin/api/queue';
 import { fetchSettings, updateSettings } from '../../../src/Admin/api/settings';
+import { fetchApiStatus } from '../../../src/Admin/api/apiStatus';
 
 const baseStats = {
 	summary: {
@@ -61,6 +64,8 @@ const baseSettings = {
 	throttle_overrides: { rakuten: 1500 },
 	retention_done_hours: 24,
 	retention_failed_days: 7,
+	api_log_enabled: true,
+	api_log_retention_days: 30,
 };
 
 beforeEach(() => {
@@ -81,6 +86,16 @@ beforeEach(() => {
 	retryFailed.mockResolvedValue({ ok: true, retried: 2 });
 	cancelPending.mockResolvedValue({ ok: true, cancelled: 3 });
 	updateSettings.mockResolvedValue(baseSettings);
+	fetchApiStatus.mockReset();
+	fetchApiStatus.mockResolvedValue({
+		logging: { enabled: true, retention_days: 30 },
+		timezone: 'Asia/Tokyo',
+		accounts: [],
+	});
+});
+
+afterEach(() => {
+	jest.restoreAllMocks();
 });
 
 describe('QueuePanel', () => {
@@ -304,9 +319,7 @@ describe('QueuePanel', () => {
 
 	test('saving settings calls updateSettings with edited retention/throttle values', async () => {
 		render(<QueuePanel />);
-		const retentionInput = await screen.findByLabelText(
-			/失敗保持日数/
-		);
+		const retentionInput = await screen.findByLabelText(/失敗保持日数/);
 		fireEvent.change(retentionInput, { target: { value: '14' } });
 
 		const saveButton = screen.getByRole('button', { name: '保存' });
@@ -337,6 +350,81 @@ describe('QueuePanel', () => {
 		// （loadStats は onSaveSettings から呼ばれないため revert されない）。
 		expect(screen.getByLabelText(/一時停止/)).toBeChecked();
 	});
+
+	test('API の利用記録を残すかどうかを保存できる', async () => {
+		render(<QueuePanel />);
+		const toggle = await screen.findByLabelText('API の利用記録を残す');
+		expect(toggle).toBeChecked();
+		fireEvent.click(toggle);
+
+		fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+		await waitFor(() =>
+			expect(updateSettings).toHaveBeenCalledWith(
+				expect.objectContaining({
+					api_log_enabled: false,
+					api_log_retention_days: 30,
+				})
+			)
+		);
+	});
+
+	test('残す日数を延ばすときは確かめずに保存し、利用記録を読み直す', async () => {
+		const confirm = jest.spyOn(window, 'confirm');
+		render(<QueuePanel />);
+		const input = await screen.findByLabelText(/API の利用記録を残す日数/);
+		await waitFor(() => expect(fetchApiStatus).toHaveBeenCalledTimes(1));
+		fireEvent.change(input, { target: { value: '90' } });
+
+		fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+		await waitFor(() =>
+			expect(updateSettings).toHaveBeenCalledWith(
+				expect.objectContaining({ api_log_retention_days: 90 })
+			)
+		);
+		expect(confirm).not.toHaveBeenCalled();
+		await waitFor(() => expect(fetchApiStatus).toHaveBeenCalledTimes(2));
+	});
+
+	test('残す日数を短くするときは確かめ、やめたら保存しない', async () => {
+		const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+		render(<QueuePanel />);
+		const input = await screen.findByLabelText(/API の利用記録を残す日数/);
+		fireEvent.change(input, { target: { value: '7' } });
+
+		fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+		expect(confirm).toHaveBeenCalledTimes(1);
+		expect(updateSettings).not.toHaveBeenCalled();
+
+		confirm.mockReturnValue(true);
+		fireEvent.click(screen.getByRole('button', { name: '保存' }));
+		await waitFor(() =>
+			expect(updateSettings).toHaveBeenCalledWith(
+				expect.objectContaining({ api_log_retention_days: 7 })
+			)
+		);
+	});
+
+	test.each(['', '0', '366', '1.5', 'abc'])(
+		'残す日数が 1〜365 の整数でない（%p）ときは保存しない',
+		async (value) => {
+			render(<QueuePanel />);
+			const input =
+				await screen.findByLabelText(/API の利用記録を残す日数/);
+			fireEvent.change(input, { target: { value } });
+
+			fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+			expect(
+				await screen.findByText(
+					'API の利用記録を残す日数は 1〜365 の整数で入力してください'
+				)
+			).toBeInTheDocument();
+			expect(updateSettings).not.toHaveBeenCalled();
+		}
+	);
 
 	test('links to the affilicard queue jobs page', async () => {
 		render(<QueuePanel />);
@@ -412,5 +500,18 @@ describe('apiPauseText / apiUsageText', () => {
 		expect(
 			apiUsageText({ calls: 3, rate_limited: 0, not_eligible: 1 }, {})
 		).toBe('今日の API 呼び出し: 3 / 利用条件 (403): 1');
+	});
+});
+
+describe('parseApiLogRetentionDays', () => {
+	test('1〜365 の整数だけを日数として受け付ける', () => {
+		expect(parseApiLogRetentionDays('1')).toBe(1);
+		expect(parseApiLogRetentionDays(' 365 ')).toBe(365);
+		expect(parseApiLogRetentionDays(30)).toBe(30);
+		expect(parseApiLogRetentionDays('0')).toBeNull();
+		expect(parseApiLogRetentionDays('366')).toBeNull();
+		expect(parseApiLogRetentionDays('-1')).toBeNull();
+		expect(parseApiLogRetentionDays('')).toBeNull();
+		expect(parseApiLogRetentionDays(undefined)).toBeNull();
 	});
 });

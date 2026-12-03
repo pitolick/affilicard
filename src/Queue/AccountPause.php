@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Affilicard\Queue;
 
+use Affilicard\Util\OptionCache;
+
 /**
  * account（認証情報の共有単位）ごとの「API の上限に当たったので一時的に呼ばない」状態。
  *
@@ -43,6 +45,10 @@ namespace Affilicard\Queue;
  * （上限の付近で 429 と 200 を繰り返しても、そのたびに送らないため）。送った時刻は停止の記録とは
  * 別の option に持つ（成功で停止の記録を消しても残す）。
  *
+ * ## 履歴
+ *
+ * 停止の始まり・続き・終わりは PauseHistory にも残す（ここの記録は成功で消えるため）。
+ *
  * option に保存する（autoload しない）。サイト固有の値は持たない。
  */
 final class AccountPause {
@@ -79,7 +85,7 @@ final class AccountPause {
 	 */
 	public static function until( string $account, int $now, bool $fresh = false ): int {
 		if ( $fresh ) {
-			self::forgetCached( self::OPTION_PREFIX . $account );
+			OptionCache::forget( self::OPTION_PREFIX . $account );
 		}
 		$record = self::get( $account );
 		if ( null === $record ) {
@@ -97,20 +103,8 @@ final class AccountPause {
 	 * @return array{until: int, reason: string, since: int, streak: int, updated: int}|null
 	 */
 	private static function getFresh( string $account ): ?array {
-		self::forgetCached( self::OPTION_PREFIX . $account );
+		OptionCache::forget( self::OPTION_PREFIX . $account );
 		return self::get( $account );
-	}
-
-	/**
-	 * option のリクエスト内キャッシュ（値と「無い」という記録の両方）を捨てる。
-	 */
-	private static function forgetCached( string $key ): void {
-		wp_cache_delete( $key, 'options' );
-		$notoptions = wp_cache_get( 'notoptions', 'options' );
-		if ( is_array( $notoptions ) && isset( $notoptions[ $key ] ) ) {
-			unset( $notoptions[ $key ] );
-			wp_cache_set( 'notoptions', $notoptions, 'options' );
-		}
 	}
 
 	/**
@@ -164,16 +158,19 @@ final class AccountPause {
 	 * 取得に成功した。停止の記録を消す（1 回の停止の終わり）。
 	 *
 	 * 記録がこのリクエストの開始より後に書かれていれば消さない（並行して走った別の呼び出しが
-	 * その後に 429 / 403 を受けている）。記録が無ければ何も書かない。
+	 * その後に 429 / 403 を受けている）。記録が無ければ何も書かない（履歴も読まない。成功のたびに
+	 * 履歴を読み書きしないため）。
 	 *
-	 * @param int $requestStartedAt 成功したリクエストを送った時刻。
+	 * @param int      $requestStartedAt 成功したリクエストを送った時刻。
+	 * @param int|null $now              応答を受け取った時刻（履歴に残す停止の終わり）。省略時は現在時刻。
 	 */
-	public static function recordSuccess( string $account, int $requestStartedAt ): void {
+	public static function recordSuccess( string $account, int $requestStartedAt, ?int $now = null ): void {
 		$record = self::getFresh( $account );
 		if ( null === $record || $record['updated'] >= $requestStartedAt ) {
 			return;
 		}
 		delete_option( self::OPTION_PREFIX . $account );
+		PauseHistory::recovered( $account, $now ?? time() );
 	}
 
 	/**
@@ -190,7 +187,7 @@ final class AccountPause {
 	}
 
 	/**
-	 * 停止を保存してから通知する（通知に時間がかかっても、その間に他のジョブが停止を見られるように。
+	 * 停止を保存し、履歴（PauseHistory）に残してから通知する（通知に時間がかかっても、その間に他のジョブが停止を見られるように。
 	 * 通知で例外が出ても停止は残す）。
 	 *
 	 * @param array{until: int, reason: string, since: int, streak: int, updated: int}|null $previous
@@ -205,6 +202,7 @@ final class AccountPause {
 			'updated' => $now,
 		);
 		update_option( self::OPTION_PREFIX . $account, $record, false );
+		PauseHistory::failed( $account, $record, null === $previous, $now );
 		if ( null === $previous ) {
 			self::maybeNotify( $account, $record, $now );
 		}
