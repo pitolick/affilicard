@@ -16,9 +16,13 @@ use Affilicard\Settings\GeneralSettings;
  *
  * 1 日の記録:
  * - `passes`: その日に終わった周回の数（0 の日は記録が無い）
- * - `offers_max` / `stale_max`: その日に終わった周回で数えた、自動更新の購入リンクの数 / そのうち鮮度切れの数の最大
+ * - `offers_max` / `stale_max`: その日に終わった周回で数えた、自動更新の購入リンクの数 / そのうち鮮度切れの数の最大。
+ *   鮮度切れは「取得を試したのに、表示期限の内側で確かめられていない」購入リンク
+ * - `unfetched_max`: 一度も取得を試していない（`last_fetched_at` が空の）購入リンクの数の最大。公開した直後で
+ *   最初の取得を待っている商品もここに入るので鮮度切れとは分ける（これも価格は出せない）
  * - `max_gap_seconds`: その日に終わった周回について、前の周回が終わってからの間隔の最大。前の周回が
- *   分からない周回（初めての周回・記録を OFF にしていた後など）があった日は null
+ *   分からない周回（初めての周回・集計を失った後）があった日は null。記録を OFF にしていた間も
+ *   周回の時刻は進めるので、ON に戻した後の間隔は分かる
  * - `last_pass_at`: その日に最後に終わった周回の時刻（Unix 秒）
  *
  * 周回と周回の間だけ切れて戻った購入リンクは数えられない（見える細かさは周回の間隔まで）。
@@ -33,8 +37,8 @@ final class PriceFreshnessLog {
 	/**
 	 * 1 周の結果を、周回が終わった日（サイトのタイムゾーン）の記録に足す。記録が OFF なら何もしない。
 	 *
-	 * @param array{offers: int, stale: int} $counts
-	 * @param int|null                       $previousPassAt 前の周回が終わった時刻（分からなければ null）
+	 * @param array{offers: int, stale: int, unfetched: int} $counts
+	 * @param int|null                                       $previousPassAt 前の周回が終わった時刻（分からなければ null）
 	 */
 	public static function recordPass( string $account, array $counts, int $now, ?int $previousPassAt ): void {
 		if ( ! GeneralSettings::isApiLogEnabled() ) {
@@ -49,6 +53,7 @@ final class PriceFreshnessLog {
 			'passes'          => ( $row['passes'] ?? 0 ) + 1,
 			'offers_max'      => max( $row['offers_max'] ?? 0, max( 0, $counts['offers'] ) ),
 			'stale_max'       => max( $row['stale_max'] ?? 0, max( 0, $counts['stale'] ) ),
+			'unfetched_max'   => max( $row['unfetched_max'] ?? 0, max( 0, $counts['unfetched'] ) ),
 			// 前の周回が分からない周回が 1 つでもあれば、その日は null のまま（間隔を小さく見せない）。
 			'max_gap_seconds' => ( null === $row )
 				? $gap
@@ -61,7 +66,7 @@ final class PriceFreshnessLog {
 	/**
 	 * 残す日数の内側の記録を、日付の古い順に返す（周回の無い日は含めない）。
 	 *
-	 * @return list<array{date: string, passes: int, offers_max: int, stale_max: int, max_gap_seconds: int|null, last_pass_at: int}>
+	 * @return list<array{date: string, passes: int, offers_max: int, stale_max: int, unfetched_max: int, max_gap_seconds: int|null, last_pass_at: int}>
 	 */
 	public static function days( string $account, int $now ): array {
 		$rows = array();
@@ -92,8 +97,8 @@ final class PriceFreshnessLog {
 	/**
 	 * 残す日数の内側の日だけを、日付の新しい順に返す（区切りは ApiUsage と同じ）。
 	 *
-	 * @param array<string, array{passes: int, offers_max: int, stale_max: int, max_gap_seconds: int|null, last_pass_at: int}> $days
-	 * @return array<string, array{passes: int, offers_max: int, stale_max: int, max_gap_seconds: int|null, last_pass_at: int}>
+	 * @param array<string, array{passes: int, offers_max: int, stale_max: int, unfetched_max: int, max_gap_seconds: int|null, last_pass_at: int}> $days
+	 * @return array<string, array{passes: int, offers_max: int, stale_max: int, unfetched_max: int, max_gap_seconds: int|null, last_pass_at: int}>
 	 */
 	private static function withinRetention( array $days, int $now ): array {
 		$cutoff = ApiUsage::retentionCutoffDate( $now );
@@ -108,7 +113,7 @@ final class PriceFreshnessLog {
 	}
 
 	/**
-	 * @return array<string, array{passes: int, offers_max: int, stale_max: int, max_gap_seconds: int|null, last_pass_at: int}>
+	 * @return array<string, array{passes: int, offers_max: int, stale_max: int, unfetched_max: int, max_gap_seconds: int|null, last_pass_at: int}>
 	 */
 	private static function load( string $account ): array {
 		$raw = get_option( self::OPTION_PREFIX . $account, array() );
@@ -129,6 +134,7 @@ final class PriceFreshnessLog {
 				'passes'          => $passes,
 				'offers_max'      => max( 0, (int) ( $row['offers_max'] ?? 0 ) ),
 				'stale_max'       => max( 0, (int) ( $row['stale_max'] ?? 0 ) ),
+				'unfetched_max'   => max( 0, (int) ( $row['unfetched_max'] ?? 0 ) ),
 				'max_gap_seconds' => is_numeric( $gap ) ? max( 0, (int) $gap ) : null,
 				'last_pass_at'    => max( 0, (int) ( $row['last_pass_at'] ?? 0 ) ),
 			);

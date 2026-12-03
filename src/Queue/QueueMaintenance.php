@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Affilicard\Queue;
 
 use Affilicard\Platform\PlatformConfig;
+use Affilicard\Platform\PlatformDefinition;
 use Affilicard\PostType\ProductPostType;
 use Affilicard\Pricing\FetchStatus;
 use Affilicard\Pricing\LegacyOffer;
@@ -278,22 +279,19 @@ final class QueueMaintenance {
 				// 価格を出せない購入リンクを数える。止めている account の商品も数えるので、下の停止の
 				// 判定より前に置く（止まっている間に価格が切れていくのを数えたい）。恒久失敗（ストア側から
 				// 消えた）と自動取得の対象外（ID が無い等の設定の問題）の購入リンクは、取得が止まったせいで
-				// 価格を出せないのではないので数えない。
-				$counts = $freshnessCounts[ $account ] ?? array(
-					'offers' => 0,
-					'stale'  => 0,
-				);
-				foreach ( $targets as $offer ) {
-					$status = ScalarField::string( $offer, 'fetch_status' );
-					if ( FetchStatus::isTerminal( $status ) || FetchStatus::UNSUPPORTED === $status ) {
-						continue;
-					}
-					++$counts['offers'];
-					if ( ! PriceFreshness::isVerifiedFresh( $offer, $def, $now ) ) {
-						++$counts['stale'];
-					}
+				// 価格を出せないのではないので数えない。カードに出さない（無効にした）プラットフォームも数えない。
+				if ( $def->enabled ) {
+					$freshnessCounts[ $account ] = self::countFreshness(
+						$targets,
+						$def,
+						$now,
+						$freshnessCounts[ $account ] ?? array(
+							'offers'    => 0,
+							'stale'     => 0,
+							'unfetched' => 0,
+						)
+					);
 				}
-				$freshnessCounts[ $account ] = $counts;
 
 				// API の上限（429）・利用条件（403）で止めている account は積まない。積んでも
 				// ハンドラが再開時刻まで積み直すだけで、掃引のたびに同じ listing の積み直しが
@@ -381,7 +379,7 @@ final class QueueMaintenance {
 		}
 
 		$completed = ! $capped && null === $firstUnconfirmedId && count( $ids ) < $maxProducts;
-		$this->freshness?->finish( $completed, $now );
+		$this->freshness?->finish( $completed, $now, $lastSeen );
 		if ( $completed ) {
 			$this->cursor->clear();
 			update_option( self::OPTION_LAST_COMPLETED, gmdate( 'c' ), false );
@@ -393,6 +391,33 @@ final class QueueMaintenance {
 		// 手前」まで巻き戻した値になっており、次回 sweep がそこから積み直す。
 		$this->cursor->set( $lastSeen );
 		return false;
+	}
+
+	/**
+	 * 選んだ購入リンクを、鮮度切れ（取得を試したのに表示期限の内側で確かめられていない）と
+	 * 一度も取得を試していないものに分けて数え、$counts に足して返す。
+	 *
+	 * @param list<array<string, mixed>>                     $targets
+	 * @param array{offers: int, stale: int, unfetched: int} $counts
+	 * @return array{offers: int, stale: int, unfetched: int}
+	 */
+	private static function countFreshness( array $targets, PlatformDefinition $def, int $now, array $counts ): array {
+		foreach ( $targets as $offer ) {
+			$status = ScalarField::string( $offer, 'fetch_status' );
+			if ( FetchStatus::isTerminal( $status ) || FetchStatus::UNSUPPORTED === $status ) {
+				continue;
+			}
+			++$counts['offers'];
+			if ( PriceFreshness::isVerifiedFresh( $offer, $def, $now ) ) {
+				continue;
+			}
+			if ( '' === trim( ScalarField::string( $offer, 'last_fetched_at' ) ) ) {
+				++$counts['unfetched'];
+			} else {
+				++$counts['stale'];
+			}
+		}
+		return $counts;
 	}
 
 	/**

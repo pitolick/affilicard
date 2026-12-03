@@ -125,8 +125,9 @@ final class ApiLogTest extends TestCase {
 		ApiUsage::record( $account, ApiUsage::KIND_CALLS, 0 );
 		ApiUsage::record( $account, ApiUsage::KIND_CALLS, 5 * self::DAY );
 		$counts = array(
-			'offers' => 1,
-			'stale'  => 0,
+			'offers'    => 1,
+			'stale'     => 0,
+			'unfetched' => 0,
 		);
 		PriceFreshnessLog::recordPass( $account, $counts, 0, null );
 		PriceFreshnessLog::recordPass( $account, $counts, 5 * self::DAY, 0 );

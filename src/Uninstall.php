@@ -31,6 +31,8 @@ final class Uninstall {
 		'affilicard_sweep_cursor',
 		// Affilicard\Queue\QueueMaintenance::OPTION_LAST_COMPLETED のリテラル値（spec §4-4/§6-2）。
 		'affilicard_last_sweep_completed_at',
+		// Affilicard\Queue\FreshnessTally::OPTION_KEY のリテラル値（掃引の周回の途中の集計）。
+		'affilicard_freshness_tally',
 		// Affilicard\Upgrade\PluginUpgrade::OPTION_MIGRATION_CURSOR のリテラル値
 		// （offers 移行の走査カーソル兼「未完」の印）。
 		'affilicard_offers_migration_cursor',
@@ -208,10 +210,10 @@ final class Uninstall {
 		}
 
 		// API の上限での一時停止（Queue\AccountPause）・その通知の時刻・日次集計（Queue\ApiUsage）・
-		// 停止の履歴（Queue\PauseHistory）。
+		// 停止の履歴（Queue\PauseHistory）・価格の鮮度の記録（Queue\PriceFreshnessLog）。
 		// 登録から外れた account のぶんも残さないよう、前方一致でまとめて消す。リテラルで持つ理由は
 		// 上と同じ（vendor/ 不在フォールバックでは当該クラスが未 autoload）。
-		foreach ( array( 'affilicard_account_pause_', 'affilicard_pause_notified_', 'affilicard_api_usage_', 'affilicard_pause_history_' ) as $prefix ) {
+		foreach ( array( 'affilicard_account_pause_', 'affilicard_pause_notified_', 'affilicard_api_usage_', 'affilicard_pause_history_', 'affilicard_price_freshness_' ) as $prefix ) {
 			self::deleteOptionsByPrefix( $prefix );
 		}
 

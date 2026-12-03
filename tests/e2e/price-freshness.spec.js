@@ -8,6 +8,10 @@
  *
  * 数え方の細部（恒久失敗を数えない・巻き戻しで二重に数えない等）は PHPUnit で網羅済み。ほかの spec が
  * 残した商品も数えに入りうるので、数は「少なくとも」で確かめる。
+ *
+ * 掃引は Action Scheduler を通さずに呼ぶので、AS の unique 制御は効かない。web 側のランナーが同時に
+ * 掃引を走らせると周回が 2 つ記録されうるが、どちらの周回もこの商品を数えるので確かめる内容は変わらない。
+ * 掃引が積んだバッチ（ほかの spec が残した商品のぶんも含む）は、後片付けで取り消す。
  */
 
 'use strict';
@@ -100,7 +104,9 @@ test.describe('価格の鮮度の記録', () => {
 			[
 				"delete_option( 'affilicard_price_freshness_amazon' );",
 				"delete_option( 'affilicard_freshness_tally' );",
+				"delete_option( 'affilicard_sweep_cursor' );",
 				"delete_option( 'affilicard_account_pause_amazon' );",
+				"as_unschedule_all_actions( 'affilicard_refresh_batch' );",
 			].join(' ')
 		);
 	});
@@ -143,8 +149,15 @@ test.describe('価格の鮮度の記録', () => {
 		});
 		productId = product.id;
 
-		// 実際の掃引ハンドラを走らせる（Plugin が配線した FreshnessTally を通す）。
-		wpEval("do_action( 'affilicard_sweep' );");
+		// 実際の掃引ハンドラを走らせる（Plugin が配線した FreshnessTally を通す）。1 回で周回が終わらない
+		// （公開中の商品が多い）ときに備え、カーソルが消える（周回が終わる）まで呼ぶ。
+		const sweepUntilComplete = [
+			'for ( $i = 0; $i < 20; $i++ ) {',
+			"do_action( 'affilicard_sweep' );",
+			"if ( false === get_option( 'affilicard_sweep_cursor', false ) ) { echo 'complete'; break; }",
+			'}',
+		].join(' ');
+		expect(wpEval(sweepUntilComplete)).toContain('complete');
 
 		const status = await api('GET', '/affilicard/v1/api-status');
 		const amazon = status.accounts.find((a) => a.code === 'amazon');

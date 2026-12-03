@@ -95,8 +95,9 @@ final class ApiStatusControllerTest extends TestCase {
 		PriceFreshnessLog::recordPass(
 			'amazon',
 			array(
-				'offers' => 12,
-				'stale'  => 2,
+				'offers'    => 12,
+				'stale'     => 2,
+				'unfetched' => 1,
 			),
 			$now - 60,
 			$now - 60 - 10800
@@ -146,6 +147,7 @@ final class ApiStatusControllerTest extends TestCase {
 					'passes'          => 1,
 					'offers_max'      => 12,
 					'stale_max'       => 2,
+					'unfetched_max'   => 1,
 					'max_gap_seconds' => 10800,
 					'last_pass_at'    => gmdate( 'c', $now - 60 ),
 				),
@@ -270,8 +272,9 @@ final class ApiStatusControllerTest extends TestCase {
 		PriceFreshnessLog::recordPass(
 			'amazon',
 			array(
-				'offers' => 1,
-				'stale'  => 0,
+				'offers'    => 1,
+				'stale'     => 0,
+				'unfetched' => 0,
 			),
 			time(),
 			null
@@ -283,7 +286,7 @@ final class ApiStatusControllerTest extends TestCase {
 		$this->assertSame( array( 'logging', 'timezone', 'generated_at', 'accounts' ), array_keys( $data ) );
 		$this->assertSame( array( 'code', 'label', 'usage', 'freshness', 'pauses', 'current_pause' ), array_keys( $amazon ) );
 		$this->assertSame( array( 'date', 'calls', 'rate_limited', 'not_eligible', 'succeeded', 'failed' ), array_keys( $amazon['usage'][0] ) );
-		$this->assertSame( array( 'date', 'passes', 'offers_max', 'stale_max', 'max_gap_seconds', 'last_pass_at' ), array_keys( $amazon['freshness'][0] ) );
+		$this->assertSame( array( 'date', 'passes', 'offers_max', 'stale_max', 'unfetched_max', 'max_gap_seconds', 'last_pass_at' ), array_keys( $amazon['freshness'][0] ) );
 		$this->assertSame( array( 'reason', 'status', 'started', 'last_failed_at', 'failures', 'ended' ), array_keys( $amazon['pauses'][0] ) );
 		$this->assertSame( array( 'reason', 'since', 'until', 'updated', 'active' ), array_keys( $amazon['current_pause'] ) );
 	}

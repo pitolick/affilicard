@@ -30,20 +30,21 @@ final class PriceFreshnessLogTest extends TestCase {
 	}
 
 	/**
-	 * @return array{offers: int, stale: int}
+	 * @return array{offers: int, stale: int, unfetched: int}
 	 */
-	private static function counts( int $offers, int $stale ): array {
+	private static function counts( int $offers, int $stale, int $unfetched = 0 ): array {
 		return array(
-			'offers' => $offers,
-			'stale'  => $stale,
+			'offers'    => $offers,
+			'stale'     => $stale,
+			'unfetched' => $unfetched,
 		);
 	}
 
 	public function test_同じ日の周回は回数を足し_数と間隔は最大を残す(): void {
 		$base = 10 * self::DAY;
-		PriceFreshnessLog::recordPass( 'amazon', self::counts( 10, 0 ), $base + self::HOUR, $base - 2 * self::HOUR );
+		PriceFreshnessLog::recordPass( 'amazon', self::counts( 10, 0, 2 ), $base + self::HOUR, $base - 2 * self::HOUR );
 		PriceFreshnessLog::recordPass( 'amazon', self::counts( 12, 3 ), $base + 5 * self::HOUR, $base + self::HOUR );
-		PriceFreshnessLog::recordPass( 'amazon', self::counts( 11, 1 ), $base + 6 * self::HOUR, $base + 5 * self::HOUR );
+		PriceFreshnessLog::recordPass( 'amazon', self::counts( 11, 1, 1 ), $base + 6 * self::HOUR, $base + 5 * self::HOUR );
 
 		$this->assertSame(
 			array(
@@ -52,6 +53,7 @@ final class PriceFreshnessLogTest extends TestCase {
 					'passes'          => 3,
 					'offers_max'      => 12,
 					'stale_max'       => 3,
+					'unfetched_max'   => 2,
 					'max_gap_seconds' => 4 * self::HOUR,
 					'last_pass_at'    => $base + 6 * self::HOUR,
 				),
@@ -128,6 +130,7 @@ final class PriceFreshnessLogTest extends TestCase {
 					'passes'          => 2,
 					'offers_max'      => 7,
 					'stale_max'       => 0,
+					'unfetched_max'   => 0,
 					'max_gap_seconds' => null,
 					'last_pass_at'    => 90000,
 				),
