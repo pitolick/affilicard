@@ -77,7 +77,8 @@ final class TextLink {
 			return $content;
 		}
 		$replaced = preg_replace_callback(
-			'#(<a\b[^>]*>)(.*?)</a>#is',
+			// 開始タグは引用符の中の `>` で切らない（title="1 > 0" など）
+			'#(<a\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>)(.*?)</a>#is',
 			fn( array $m ): string => $this->replaceLink( $m[0], $m[1], $m[2] ),
 			$content
 		);
@@ -137,7 +138,9 @@ final class TextLink {
 	 * @return array<string, string>
 	 */
 	public static function parseAttributes( string $open ): array {
-		$body = preg_replace( '#^<a\b|/?>$#i', '', $open ) ?? '';
+		// 末尾の `>` だけを外す。`/` は引用符の無い値の一部のことがある（href=https://a.example/）。
+		// 値でない `/`（<a href="x"/>）は、属性名の読み取りが `/` を含まないので無視される。
+		$body = preg_replace( '#^<a\b|>$#i', '', $open ) ?? '';
 		preg_match_all( '/([^\s=\/>"\']+)(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+)))?/', $body, $m, PREG_SET_ORDER );
 		$attrs = array();
 		foreach ( $m as $match ) {

@@ -103,6 +103,20 @@ final class TextLinkTest extends TestCase {
 		$this->assertStringStartsWith( '<p>前の文 <a ', $html );
 	}
 
+	public function test_quoted_greater_than_in_an_attribute_does_not_end_the_tag(): void {
+		$link = $this->textLink( $this->product( array( 'amazon' => 'https://amazon.example/a' ) ) );
+
+		$html = $link->filter( '<p><a class="affilicard-link" title="1 > 0" data-affilicard-product-id="123" href="https://fallback.example/">作品名</a></p>' );
+		$this->assertStringContainsString( 'href="https://amazon.example/a"', $html );
+		$this->assertStringContainsString( 'title="1 &gt; 0"', $html );
+		$this->assertMatchesRegularExpression( '#^<p><a [^<]*>作品名</a></p>$#', $html );
+
+		// 引用符の無いふつうのリンクも同じように本文を残す
+		$html = $link->filter( '<p><a class=affilicard-link data-affilicard-product-id=123 href=https://fallback.example/>作品名</a></p>' );
+		$this->assertStringContainsString( 'href="https://amazon.example/a"', $html );
+		$this->assertMatchesRegularExpression( '#^<p><a [^<]*>作品名</a></p>$#', $html );
+	}
+
 	public function test_site_setting_prefers_a_store_and_falls_back_in_card_order(): void {
 		GeneralSettings::update(
 			array(
@@ -195,7 +209,7 @@ final class TextLinkTest extends TestCase {
 		$this->assertSame( '7', $attrs['data-affilicard-product-id'] );
 		$this->assertSame( 'A & B', $attrs['title'] );
 		$this->assertSame( '', $attrs['download'] );
-		$this->assertSame( 'https://a.example', $attrs['href'] );
+		$this->assertSame( 'https://a.example/', $attrs['href'] );
 
 		$this->assertSame(
 			'<a title="&quot;引用&quot; &amp; &lt;タグ&gt;" href="https://a.example/?x=1">',

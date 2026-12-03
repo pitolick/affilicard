@@ -138,3 +138,50 @@ test('エディタ：文字を選んで「affilicard リンク」から商品を
 	// 予備の URL（在庫あり商品のアフィリエイト URL）
 	expect(link).toContain('href="https://example.com/aff-a"');
 });
+
+test('エディタ：普通のリンクが付いた文字に付けても <a> を入れ子にしない', async ({
+	page,
+}) => {
+	const canvas = await openEditor(page, '/wp-admin/post-new.php');
+	await page.evaluate(() => {
+		const { createBlock } = window.wp.blocks;
+		window.wp.data.dispatch('core/block-editor').insertBlocks(
+			createBlock('core/paragraph', {
+				content: '<a href="https://other.example/">既存リンク</a>',
+			})
+		);
+	});
+
+	const paragraph = canvas.locator('p[data-type="core/paragraph"]').first();
+	await paragraph.click();
+	await page.keyboard.press('End');
+	await page.keyboard.press('Shift+Home');
+
+	await page
+		.getByRole('toolbar', { name: 'Block tools' })
+		.getByRole('button', { name: 'More' })
+		.click();
+	await page.getByRole('menuitem', { name: 'affilicard リンク' }).click();
+	const combobox = page.getByRole('combobox', { name: 'リンクする商品' });
+	await combobox.fill('E2E 在庫あり');
+	await page
+		.getByRole('option', {
+			name: new RegExp(`#${seed.availableProductId}`),
+		})
+		.click();
+
+	let serialized = '';
+	await expect
+		.poll(async () => {
+			serialized = await page.evaluate(() =>
+				window.wp.data.select('core/editor').getEditedPostContent()
+			);
+			return serialized.includes('affilicard-link');
+		})
+		.toBe(true);
+	expect(serialized.match(/<a /g)).toHaveLength(1);
+	expect(serialized).not.toContain('other.example');
+	expect(serialized).toContain(
+		`data-affilicard-product-id="${seed.availableProductId}"`
+	);
+});
