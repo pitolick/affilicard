@@ -4,7 +4,12 @@
  * 段落などの文字を選び、ツールバーの「▼」（その他の書式）から付ける。保存の形と表示の差し替えは
  * linkAttributes.js と src/Content/TextLink.php を参照。
  */
-import { useEffect, useRef, useState } from '@wordpress/element';
+import {
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 // @wordpress/* は wp-scripts のビルドで外部化され、WordPress が実行時に渡す（eslint.config.js の注記と同じ）。
 // rich-text はほかの @wordpress パッケージ経由で node_modules に入っているため、この規則だけ誤検知する。
@@ -43,8 +48,10 @@ function Edit({ isActive, value, onChange, contentRef }) {
 	// 今の値（商品を取り直している間に本文が変わったかを見る）と、待っている取り直し
 	const valueRef = useRef(value);
 	const pendingRef = useRef(null);
-	// ref への書き込みは確定した render の値だけにする（render 中には書かない）
-	useEffect(() => {
+	// ref への書き込みは確定した render の値だけにする（render 中には書かない）。
+	// useLayoutEffect はコミットと同じ同期処理の中で動くので、取り直しの Promise が
+	// コミットと ref の更新の間に割り込むことはない（useEffect だと描画のあとまで遅れうる）
+	useLayoutEffect(() => {
 		valueRef.current = value;
 	}, [value]);
 	useEffect(
