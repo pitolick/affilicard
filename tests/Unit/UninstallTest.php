@@ -255,7 +255,7 @@ final class UninstallTest extends TestCase {
 
 		Uninstall::run();
 
-		$this->assertCount( 5, $captured, 'credentials 2 種と、API 停止・通知時刻・日次集計の DELETE がそれぞれ 1 回ずつ実行されること' );
+		$this->assertCount( 6, $captured, 'credentials 2 種と、API 停止・通知時刻・日次集計・停止の履歴の DELETE がそれぞれ 1 回ずつ実行されること' );
 		$this->assertStringContainsString( 'DELETE FROM wp_options', $captured[0] );
 		$this->assertStringContainsString( 'affilicard', $captured[0] );
 		$this->assertStringContainsString( 'provider', $captured[0] );
@@ -273,7 +273,7 @@ final class UninstallTest extends TestCase {
 
 		Uninstall::run();
 
-		$this->assertCount( 5, $captured, 'credentials 2 種と、API 停止・通知時刻・日次集計の DELETE がそれぞれ 1 回ずつ実行されること' );
+		$this->assertCount( 6, $captured, 'credentials 2 種と、API 停止・通知時刻・日次集計・停止の履歴の DELETE がそれぞれ 1 回ずつ実行されること' );
 		$this->assertStringContainsString( 'DELETE FROM wp_options', $captured[1] );
 		$this->assertStringContainsString( 'affilicard', $captured[1] );
 		$this->assertStringContainsString( 'account', $captured[1] );
@@ -369,10 +369,10 @@ final class UninstallTest extends TestCase {
 	}
 
 	/**
-	 * API の上限での一時停止・その通知の時刻・日次集計は、登録から外れた account のぶんも残さないよう
-	 * 前方一致でまとめて消す。
+	 * API の上限での一時停止・その通知の時刻・日次集計・停止の履歴は、登録から外れた account のぶんも
+	 * 残さないよう前方一致でまとめて消す。
 	 */
-	public function test_run_はAPI停止と通知時刻と日次集計を前方一致で消す(): void {
+	public function test_run_はAPI停止と通知時刻と日次集計と停止の履歴を前方一致で消す(): void {
 		$captured = array();
 		$this->mockWpdb( $captured );
 		$this->stubQueueCleanup();
@@ -382,8 +382,8 @@ final class UninstallTest extends TestCase {
 		Uninstall::run();
 
 		$likes = array_slice( $captured, 2 );
-		$this->assertCount( 3, $likes );
-		foreach ( array( 'affilicard_account_pause_', 'affilicard_pause_notified_', 'affilicard_api_usage_' ) as $i => $prefix ) {
+		$this->assertCount( 4, $likes );
+		foreach ( array( 'affilicard_account_pause_', 'affilicard_pause_notified_', 'affilicard_api_usage_', 'affilicard_pause_history_' ) as $i => $prefix ) {
 			// esc_like で `_` をエスケープしたうえで、末尾にだけ % を付ける。
 			$this->assertStringContainsString( 'LIKE ' . addcslashes( $prefix, '_' ) . '%', $likes[ $i ] );
 		}

@@ -77,6 +77,47 @@ final class SettingsControllerTest extends TestCase {
 		$this->assertTrue( $data['cron_enabled'] );
 	}
 
+	/**
+	 * @dataProvider invalidRetentionDays
+	 *
+	 * @param mixed $value
+	 */
+	public function test_update_は残す日数が1から365の整数でなければ保存せず400を返す( $value ): void {
+		WP_Mock::userFunction( '__' )->andReturnUsing( static fn( $text ) => $text );
+		WP_Mock::userFunction( 'update_option' )->never();
+
+		$request = new WP_REST_Request( 'PUT', '/affilicard/v1/settings' );
+		$request->set_param( 'api_log_retention_days', $value );
+
+		$this->assertInstanceOf( \WP_Error::class, ( new SettingsController() )->update( $request ) );
+		$this->assertConditionsMet();
+	}
+
+	/**
+	 * @return array<string, array{0: mixed}>
+	 */
+	public function invalidRetentionDays(): array {
+		return array(
+			'空'      => array( '' ),
+			'0'      => array( 0 ),
+			'負の値'    => array( -1 ),
+			'上限を超える' => array( 366 ),
+			'小数'     => array( '1.5' ),
+			'数でない'   => array( 'abc' ),
+			'null'   => array( null ),
+		);
+	}
+
+	public function test_update_は範囲内の残す日数を保存する(): void {
+		WP_Mock::userFunction( 'get_option' )->with( GeneralSettings::OPTION_KEY, array() )->andReturn( array() );
+		WP_Mock::userFunction( 'update_option' )->once()->andReturn( true );
+
+		$request = new WP_REST_Request( 'PUT', '/affilicard/v1/settings' );
+		$request->set_param( 'api_log_retention_days', '30' );
+
+		$this->assertSame( 30, ( new SettingsController() )->update( $request )->get_data()['api_log_retention_days'] );
+	}
+
 	public function test_get_returns_stocktake_settings(): void {
 		$this->stubManageOptions( true );
 		WP_Mock::userFunction( 'get_option' )

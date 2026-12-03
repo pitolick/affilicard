@@ -20,7 +20,8 @@ final class RestController {
 		private CredentialsController $credentials,
 		private RefreshController $refresh,
 		private CardPreviewController $preview,
-		private QueueController $queue
+		private QueueController $queue,
+		private ApiStatusController $apiStatus
 	) {}
 
 	public function register(): void {
@@ -35,5 +36,6 @@ final class RestController {
 		$this->refresh->registerRoutes( self::NAMESPACE );
 		$this->preview->registerRoutes( self::NAMESPACE );
 		$this->queue->registerRoutes( self::NAMESPACE );
+		$this->apiStatus->registerRoutes( self::NAMESPACE );
 	}
 }

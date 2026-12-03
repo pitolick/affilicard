@@ -159,6 +159,8 @@ final class QueueController {
 				'summary'                 => $summary,
 				'depth'                   => $this->queueStats->depth(),
 				'paused'                  => GeneralSettings::isQueuePaused(),
+				// API の利用記録（api_usage_today）を数えているか。OFF の間は数字が止まるので、画面でそう添える。
+				'api_log_enabled'         => GeneralSettings::isApiLogEnabled(),
 				// cron 健全性の可視化（Task 12）: 最後に掃引が完走した時刻（ISO8601 UTC）。
 				// 分割実行の途中（QueueMaintenance::sweep() が false を返す間）は書き換わらない。
 				// 一度も完走していなければ空文字列。

@@ -418,4 +418,89 @@ final class GeneralSettingsTest extends TestCase {
 		// REST の body では文字列で届く。"false" を ON と取り違えない。
 		$this->assertFalse( GeneralSettings::update( array( 'store_adult_r18' => 'false' ) )['store_adult_r18'] );
 	}
+
+	public function test_API利用記録は既定で記録し7日残す(): void {
+		WP_Mock::userFunction( 'get_option' )->with( GeneralSettings::OPTION_KEY, array() )->andReturn( array() );
+
+		$this->assertTrue( GeneralSettings::get()['api_log_enabled'] );
+		$this->assertSame( 7, GeneralSettings::get()['api_log_retention_days'] );
+		$this->assertTrue( GeneralSettings::isApiLogEnabled() );
+		$this->assertSame( 7, GeneralSettings::apiLogRetentionDays() );
+	}
+
+	public function test_API利用記録はOFFにでき_文字列のfalseもOFFになる(): void {
+		WP_Mock::userFunction( 'get_option' )->with( GeneralSettings::OPTION_KEY, array() )->andReturn( array() );
+		WP_Mock::userFunction( 'update_option' )->andReturn( true );
+
+		$this->assertFalse( GeneralSettings::update( array( 'api_log_enabled' => false ) )['api_log_enabled'] );
+		$this->assertFalse( GeneralSettings::update( array( 'api_log_enabled' => 'false' ) )['api_log_enabled'] );
+	}
+
+	/**
+	 * @dataProvider retentionDays
+	 *
+	 * @param mixed $input
+	 */
+	public function test_API利用記録を残す日数は1から365日に収める( $input, int $expected ): void {
+		WP_Mock::userFunction( 'get_option' )->with( GeneralSettings::OPTION_KEY, array() )->andReturn( array() );
+		WP_Mock::userFunction( 'update_option' )->andReturn( true );
+
+		$this->assertSame( $expected, GeneralSettings::update( array( 'api_log_retention_days' => $input ) )['api_log_retention_days'] );
+	}
+
+	/**
+	 * @return array<string, array{0: mixed, 1: int}>
+	 */
+	public function retentionDays(): array {
+		return array(
+			'そのまま'   => array( 30, 30 ),
+			'文字列'    => array( '90', 90 ),
+			'0'      => array( 0, 1 ),
+			'負の値'    => array( -5, 1 ),
+			'上限を超える' => array( 1000, 365 ),
+			'数でない'   => array( 'abc', 7 ),
+		);
+	}
+
+	public function test_保存値が壊れていても残す日数は範囲内で返す(): void {
+		WP_Mock::userFunction( 'get_option' )
+			->with( GeneralSettings::OPTION_KEY, array() )
+			->andReturn(
+				array(
+					'api_log_enabled'        => false,
+					'api_log_retention_days' => 9999,
+				)
+			);
+
+		$this->assertFalse( GeneralSettings::isApiLogEnabled() );
+		$this->assertSame( 365, GeneralSettings::apiLogRetentionDays() );
+	}
+
+	public function test_数でない残す日数は捨てて今の値を残す(): void {
+		WP_Mock::userFunction( 'get_option' )
+			->with( GeneralSettings::OPTION_KEY, array() )
+			->andReturn( array( 'api_log_retention_days' => 365 ) );
+		WP_Mock::userFunction( 'update_option' )->andReturn( true );
+
+		foreach ( array( 'abc', '', null ) as $value ) {
+			$this->assertSame( 365, GeneralSettings::update( array( 'api_log_retention_days' => $value ) )['api_log_retention_days'] );
+		}
+	}
+
+	public function test_残す日数として受け付ける値(): void {
+		foreach ( array( 1, 365, '7', ' 30 ' ) as $valid ) {
+			$this->assertTrue( GeneralSettings::isValidApiLogRetentionDays( $valid ), (string) json_encode( $valid ) );
+		}
+		foreach ( array( 0, 366, -1, '1.5', '', 'abc', null, 7.0, true ) as $invalid ) {
+			$this->assertFalse( GeneralSettings::isValidApiLogRetentionDays( $invalid ), (string) json_encode( $invalid ) );
+		}
+	}
+
+	public function test_保存値の文字列falseは記録OFFと読む(): void {
+		WP_Mock::userFunction( 'get_option' )
+			->with( GeneralSettings::OPTION_KEY, array() )
+			->andReturn( array( 'api_log_enabled' => 'false' ) );
+
+		$this->assertFalse( GeneralSettings::isApiLogEnabled() );
+	}
 }

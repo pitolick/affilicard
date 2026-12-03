@@ -40,6 +40,14 @@ if ( ! function_exists( 'doing_action' ) ) {
 	}
 }
 
+// wp_timezone(): 日付の区切り（ApiUsage / PauseHistory の残す日数）が API の記録のたびに呼ぶ。
+// 既定は UTC。タイムゾーンを変えて試すテストは $GLOBALS['affilicard_test_timezone'] に名前を入れる。
+if ( ! function_exists( 'wp_timezone' ) ) {
+	function wp_timezone(): DateTimeZone { // phpcs:ignore WordPress.NamingConventions.ValidFunctionName.MethodNameInvalid
+		return new DateTimeZone( (string) ( $GLOBALS['affilicard_test_timezone'] ?? 'UTC' ) );
+	}
+}
+
 // WP_Mock は rest_sanitize_boolean() を提供しないが、GeneralSettings::sanitize() は設定を
 // 読むたびに通るため、モックし忘れたテストが軒並み fatal になる。WP コアと同じ意味論
 // （文字列 'false' / '0' だけ false、それ以外は (bool) キャスト）で最小スタブを置く。

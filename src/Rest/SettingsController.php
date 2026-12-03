@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Affilicard\Rest;
 
 use Affilicard\Settings\GeneralSettings;
+use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -90,10 +91,27 @@ final class SettingsController {
 		);
 	}
 
-	public function update( WP_REST_Request $request ): WP_REST_Response {
+	/**
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function update( WP_REST_Request $request ) {
 		$params = $request->get_params();
 		if ( ! is_array( $params ) ) {
 			$params = array();
+		}
+
+		// 残す日数は丸めずに弾く。0 や空を 1 日に丸めて保存すると、短くしたとみなされて記録を消してしまう。
+		if ( array_key_exists( 'api_log_retention_days', $params ) && ! GeneralSettings::isValidApiLogRetentionDays( $params['api_log_retention_days'] ) ) {
+			return new WP_Error(
+				'affilicard_invalid_api_log_retention_days',
+				sprintf(
+					/* translators: 1: minimum days, 2: maximum days */
+					__( 'API の利用記録を残す日数は %1$d〜%2$d の整数で指定してください。', 'affilicard' ),
+					GeneralSettings::API_LOG_RETENTION_MIN,
+					GeneralSettings::API_LOG_RETENTION_MAX
+				),
+				array( 'status' => 400 )
+			);
 		}
 
 		$updated = GeneralSettings::update( $params );
