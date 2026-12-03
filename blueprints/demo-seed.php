@@ -610,6 +610,24 @@ $set_demo_cover( (int) $p_vod_variants, 'THE VERSIONS', '#008751', 'square' );
 $set_demo_cover( (int) $p_vod_single, 'ANIME MOVIE', '#7e2553', 'square' );
 $set_demo_cover( (int) $p_vod_fallback, 'FALLBACK', '#5f574f', 'square' );
 
+// 本文のテキストリンク（書式「affilicard リンク」。#228）。保存される形と同じ HTML を段落に入れる。
+// href は予備の URL（affilicard を止めたときに残るリンク）。表示のときに商品の今の URL へ差し替わる。
+$text_link = static function ( int $id, string $text, array $extra = array() ): string {
+	$attrs = array_merge(
+		array(
+			'class'                      => 'affilicard-link',
+			'data-affilicard-product-id' => (string) $id,
+		),
+		$extra,
+		array( 'href' => 'https://example.com/fallback' )
+	);
+	$html  = '<a';
+	foreach ( $attrs as $name => $value ) {
+		$html .= ' ' . $name . '="' . esc_attr( $value ) . '"';
+	}
+	return $html . '>' . esc_html( $text ) . '</a>';
+};
+
 $content = implode(
 	"\n\n",
 	array(
@@ -673,6 +691,14 @@ $content = implode(
 		$block( $p_ebook_noimage ),
 		$block( $p_vod_noimage ),
 		$block( $p_generic_landscape ),
+		'<!-- wp:heading {"level":3} --><h3>本文のテキストリンク（affilicard リンク）</h3><!-- /wp:heading -->',
+		'<!-- wp:paragraph --><p>段落の文字を選び、ツールバーの「▼」から「affilicard リンク」で商品を選ぶと付きます。記事に保存するのは商品 ID と予備の URL だけで、リンク先は表示のときに商品から引きます（記事を直さなくても、商品側の変更がすべてのリンクに効きます）。下の各行のリンクにマウスを乗せて、リンク先を見比べてください。</p><!-- /wp:paragraph -->',
+		'<!-- wp:paragraph --><p>指定なし（既定・カードの並び順で最初に出せるストア）：' . $text_link( (int) $p_vod_all, 'サンプル映画 ザ・デモンストレーション' ) . ' は配信中です。</p><!-- /wp:paragraph -->',
+		'<!-- wp:paragraph --><p>Hulu を優先（リンクごとの上書き。今はエディタからは付けられず、属性で指定）：' . $text_link( (int) $p_vod_all, 'サンプル映画 ザ・デモンストレーション', array( 'data-affilicard-prefer' => 'hulu' ) ) . ' は Hulu へのリンクになります。</p><!-- /wp:paragraph -->',
+		'<!-- wp:paragraph --><p>Hulu を優先・並び順で切り替える（Hulu に無い作品）：' . $text_link( (int) $p_vod_single, 'サンプルアニメ映画 劇場版デモ', array( 'data-affilicard-prefer' => 'hulu', 'data-affilicard-fallback' => 'order' ) ) . ' は、Hulu に無いのでカードの並び順で次のストア（Prime Video）になります。</p><!-- /wp:paragraph -->',
+		'<!-- wp:paragraph --><p>対照：Hulu を優先・切り替えない（Hulu に無い作品）：' . $text_link( (int) $p_vod_single, 'サンプルアニメ映画 劇場版デモ', array( 'data-affilicard-prefer' => 'hulu' ) ) . ' はリンクが外れて文字だけになります。</p><!-- /wp:paragraph -->',
+		'<!-- wp:paragraph --><p>対照：取扱終了の商品：' . $text_link( (int) $p_disc, 'サンプル（取扱終了）' ) . ' もリンクが外れて文字だけになります。</p><!-- /wp:paragraph -->',
+		'<!-- wp:paragraph --><p>サイト全体の既定は<strong>設定 → 一般 →「テキストリンクで優先するストア」</strong>で変えられます（リンクごとの上書きが無いリンクに効きます）。</p><!-- /wp:paragraph -->',
 		'<!-- wp:heading {"level":3} --><h3>商品画像を表示しない（v3.1.0）</h3><!-- /wp:heading -->',
 		'<!-- wp:paragraph --><p>カードから商品画像を出さない設定です。<strong>上＝通常表示／下＝非表示</strong>。非表示側は画像カラムごと畳んで本文が全幅になり、「画像がありません」のプレースホルダにも落ちません。</p><!-- /wp:paragraph -->',
 		$block( $p_ebook ),

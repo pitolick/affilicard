@@ -460,6 +460,32 @@ final class CardRenderer {
 	}
 
 	/**
+	 * カードが CTA に出す購入リンクを、カードと同じ並び・同じ判定で返す（テキストリンク用。#228）。
+	 *
+	 * テキストリンクが「カードの並び順で、表示できる最初のストア」を選ぶときに、カードと先頭が
+	 * ずれないよう、選択は {@see self::visibleListings()} の 1 箇所に寄せる。
+	 *
+	 * @param array<string, mixed>     $product   ProductRepository::find() の戻り値形
+	 * @param list<PlatformDefinition> $platforms enabled な platform
+	 * @return list<array{listing: array<string, mixed>, offer: array<string, mixed>, platform: PlatformDefinition, variant: string, group: int}>
+	 */
+	public function displayableEntries( array $product, array $platforms, bool $fallback_on_terminal ): array {
+		$by_code = array();
+		foreach ( $platforms as $platform ) {
+			if ( $platform instanceof PlatformDefinition ) {
+				$by_code[ $platform->code ] = $platform;
+			}
+		}
+		return $this->visibleListings(
+			isset( $product['listings'] ) && is_array( $product['listings'] ) ? $product['listings'] : array(),
+			$by_code,
+			array(),
+			array(),
+			$fallback_on_terminal
+		);
+	}
+
+	/**
 	 * 表示対象（platform 既知・hide 非該当・only 許可・platform/listing 有効）の listing について、
 	 * platform の displayOrder 昇順（同値は元の出現順）で並べたうえで、各 listing に対して
 	 * OfferSelector::selectPerVariant() が選んだ購入リンク（offer）を組にして返す。

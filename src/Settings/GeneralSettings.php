@@ -39,6 +39,11 @@ final class GeneralSettings {
 		'api_log_enabled'        => true,
 		// API の利用記録を残す日数（1〜365）。
 		'api_log_retention_days' => 7,
+		// 本文のテキストリンク（affilicard リンク）でどのストアを出すか（#228）。
+		// 空＝カードの並び順で、表示できる最初のストア。platform code を入れるとそのストアを優先する。
+		'text_link_prefer'       => '',
+		// 優先するストアで出せないとき、カードの並び順で次のストアに切り替えるか（優先が空なら使わない）。
+		'text_link_fallback'     => true,
 	);
 
 	private const MIN_TTL = 60;
@@ -192,6 +197,32 @@ final class GeneralSettings {
 	}
 
 	/**
+	 * 本文のテキストリンクで優先するストアの platform code。空ならカードの並び順（#228）。
+	 */
+	public static function textLinkPrefer(): string {
+		$settings = self::get();
+		return (string) $settings['text_link_prefer'];
+	}
+
+	/**
+	 * 本文のテキストリンクで、優先するストアが出せないときに並び順で切り替えるか（#228）。
+	 */
+	public static function textLinkFallback(): bool {
+		$settings = self::get();
+		return ! empty( $settings['text_link_fallback'] );
+	}
+
+	/**
+	 * platform code の形（英小文字・数字・_・-）にそろえる。sanitize_key と同じ規則（option を読むたびに
+	 * 通るので、WP の関数に頼らない）。
+	 *
+	 * @param mixed $value
+	 */
+	public static function platformCode( $value ): string {
+		return (string) preg_replace( '/[^a-z0-9_\-]/', '', strtolower( is_scalar( $value ) ? (string) $value : '' ) );
+	}
+
+	/**
 	 * 部分更新する。値ごとに sanitize した上で current と merge し、update_option で保存する。
 	 *
 	 * @param array<string, mixed> $values
@@ -292,6 +323,11 @@ final class GeneralSettings {
 
 		$api_log_retention_days = self::retentionDaysFrom( $values );
 
+		$text_link_prefer   = isset( $values['text_link_prefer'] ) ? self::platformCode( $values['text_link_prefer'] ) : '';
+		$text_link_fallback = isset( $values['text_link_fallback'] )
+			? rest_sanitize_boolean( $values['text_link_fallback'] )
+			: (bool) self::DEFAULTS['text_link_fallback'];
+
 		return array(
 			'cache_ttl_seconds'      => $ttl,
 			'default_product_type'   => $type,
@@ -310,6 +346,8 @@ final class GeneralSettings {
 			'store_adult_r18'        => $store_adult_r18,
 			'api_log_enabled'        => $api_log_enabled,
 			'api_log_retention_days' => $api_log_retention_days,
+			'text_link_prefer'       => $text_link_prefer,
+			'text_link_fallback'     => $text_link_fallback,
 		);
 	}
 }

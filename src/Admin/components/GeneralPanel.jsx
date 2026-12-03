@@ -12,6 +12,7 @@ import { triggerRefresh } from '../api/refresh';
 import { refreshIntervalOptions } from '../refreshIntervals';
 import { productTypeOptions } from '../productTypes';
 import { CronHelpBox } from './CronHelpBox';
+import { TextLinkSettings } from './TextLinkSettings';
 
 // 運用ドキュメント（WP-Cron のままで足りるかの判断基準／サーバー cron への移行手順）
 // への導線。QueuePanel.jsx の警告 Notice と同じリンク先。
@@ -256,6 +257,8 @@ export function GeneralPanel() {
 						'affilicard'
 					)}
 				/>
+
+				<TextLinkSettings settings={settings} update={update} />
 			</div>
 
 			<div className="affilicard-general-panel__actions">
