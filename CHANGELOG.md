@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [4.8.0] - 2026-12-03
+
 ### Added
 
 - **本文のテキストリンク（書式「affilicard リンク」）を足した。** 段落などで文字を選び、ツールバーの「▼」（その他）→「affilicard リンク」から商品を選ぶと、`<a class="affilicard-link" data-affilicard-product-id="123" href="(予備の URL)">` の形で保存する（#228）
