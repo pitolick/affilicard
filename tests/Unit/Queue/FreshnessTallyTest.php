@@ -280,4 +280,36 @@ final class FreshnessTallyTest extends TestCase {
 		$this->assertSame( 1, $day['offers_max'] );
 		$this->assertNull( $day['max_gap_seconds'] );
 	}
+
+	public function test_別のリクエストで周回の途中にOFFにしたら_読み直して記録しない(): void {
+		$tally = new FreshnessTally();
+		$tally->begin( 0 );
+		$tally->addProduct( 1, self::counts( 'amazon', 1, 1 ) );
+		$tally->finish( false, 0, 1 );
+
+		// このワーカーは ON を読んで覚えている。別のリクエストで OFF にした後に周回が終わる。
+		$tally = new FreshnessTally();
+		$tally->begin( 1 );
+		$this->setApiLogSettingsFromAnotherWorker( false, 7 );
+		$tally->finish( true, self::HOUR, 0 );
+
+		$this->assertSame( array(), PriceFreshnessLog::days( 'amazon', self::HOUR ) );
+		$this->assertNull( $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_at'] );
+	}
+
+	public function test_別のリクエストでOFFにした後に始まった呼び出しを含む周回は_読み直して記録しない(): void {
+		$tally = new FreshnessTally();
+		$tally->begin( 0 );
+		$tally->addProduct( 1, self::counts( 'amazon', 1, 1 ) );
+		$tally->finish( false, 0, 1 );
+
+		// 別のリクエストで OFF にし、この呼び出しの間に ON に戻した（どちらもこのワーカーのキャッシュには入らない）。
+		$this->setApiLogSettingsFromAnotherWorker( false, 7 );
+		$tally = new FreshnessTally();
+		$tally->begin( 1 );
+		$this->setApiLogSettingsFromAnotherWorker( true, 7 );
+		$tally->finish( true, self::HOUR, 0 );
+
+		$this->assertSame( array(), PriceFreshnessLog::days( 'amazon', self::HOUR ) );
+	}
 }

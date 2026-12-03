@@ -20,6 +20,7 @@ use Affilicard\Util\OptionCache;
  * 記録しない（`partial`）。記録すると、カーソルより手前の鮮度切れが抜けて少なく出る。
  * 記録を OFF にしていた間に数えた件数も残さない（記録が OFF の状態で始まった呼び出しを含む周回と、
  * 終わったときに OFF だった周回は記録しない。PauseHistory が OFF の間に始まった停止を記録しないのと同じ扱い）。
+ * ON/OFF は呼び出しの始まりと周回の終わりに保存先から読み直す（別のリクエストで変えた設定を見落とさない）。
  * 1 回の呼び出しの途中で OFF にしてその呼び出しの間に ON に戻したときは見分けない。
  *
  * 前の周回の時刻（`last_pass_at`）は記録した周回のものだけを残す。記録しなかった周回をはさむと、次に記録する
@@ -54,7 +55,7 @@ final class FreshnessTally {
 			$this->state            = self::emptyState( null );
 			$this->state['partial'] = true;
 		}
-		if ( ! GeneralSettings::isApiLogEnabled() ) {
+		if ( ! self::isLogEnabled() ) {
 			// 記録が OFF の間に数えた件数を、ON に戻した後に終わった周回の記録に入れない。
 			$this->state['partial'] = true;
 		}
@@ -86,7 +87,7 @@ final class FreshnessTally {
 	 */
 	public function finish( bool $completed, int $now, int $nextCursor ): void {
 		if ( $completed ) {
-			$recorded = ! $this->state['partial'] && GeneralSettings::isApiLogEnabled();
+			$recorded = ! $this->state['partial'] && self::isLogEnabled();
 			if ( $recorded ) {
 				foreach ( $this->state['accounts'] as $account => $counts ) {
 					PriceFreshnessLog::recordPass( (string) $account, $counts, $now, $this->state['last_pass_at'] );
@@ -99,6 +100,15 @@ final class FreshnessTally {
 			$this->state['next_cursor'] = $nextCursor;
 		}
 		update_option( self::OPTION_KEY, $this->state, false );
+	}
+
+	/**
+	 * 記録の ON/OFF を保存先から読み直して返す。掃引は長く動くワーカー（Action Scheduler の実行）で走るので、
+	 * リクエストの初めに読んだ値のままだと、別のリクエストで OFF にした後の周回も記録してしまう。
+	 */
+	private static function isLogEnabled(): bool {
+		OptionCache::forget( GeneralSettings::OPTION_KEY );
+		return GeneralSettings::isApiLogEnabled();
 	}
 
 	/**
