@@ -74,13 +74,20 @@ export function GeneralPanel() {
 		setNotice(null);
 		// blur を経ずに保存された場合（ドラフトが残ったまま）も確定時クランプを適用する。
 		// setStocktakeDaysDraft は非同期なので、送信するペイロードはここで直接組み立てる。
+		// API の利用記録の 2 項目は更新キューの画面が持つ。ここで読み込んだ古い値を送ると、別の画面で
+		// 変えた日数を確認なしに縮め、記録を消してしまう（queue_paused を更新キューが外すのと同じ理由）。
+		const {
+			api_log_enabled: _apiLogEnabled,
+			api_log_retention_days: _apiLogRetentionDays,
+			...ownSettings
+		} = settings;
 		const payload =
 			stocktakeDaysDraft !== null
 				? {
-						...settings,
+						...ownSettings,
 						stocktake_days: clampStocktakeDays(stocktakeDaysDraft),
 					}
-				: settings;
+				: ownSettings;
 		try {
 			const next = await updateSettings(payload);
 			setSettings(next);

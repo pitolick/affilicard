@@ -153,6 +153,33 @@ describe( 'GeneralPanel', () => {
 		);
 	} );
 
+	// API の利用記録の 2 項目は更新キューの画面が持つ。別の画面で変えた日数を、ここで読み込んだ
+	// 古い値で戻す（縮めて記録を消す）ことがないよう、一般の保存では送らない。
+	test( '保存しても API の利用記録の項目は送らない', async () => {
+		const initial = {
+			cache_ttl_seconds: 86400,
+			default_product_type: 'generic',
+			cron_enabled: false,
+			api_log_enabled: true,
+			api_log_retention_days: 30,
+		};
+		fetchSettings.mockResolvedValue( initial );
+		updateSettings.mockResolvedValue( initial );
+
+		render( <GeneralPanel /> );
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: '保存' } )
+		);
+
+		await waitFor( () =>
+			expect( updateSettings ).toHaveBeenCalledWith( {
+				cache_ttl_seconds: 86400,
+				default_product_type: 'generic',
+				cron_enabled: false,
+			} )
+		);
+	} );
+
 	test( 'falls back to empty settings when fetch rejects', async () => {
 		fetchSettings.mockRejectedValue( new Error( 'fail' ) );
 		render( <GeneralPanel /> );

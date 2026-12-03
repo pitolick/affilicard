@@ -216,6 +216,20 @@ final class ApiStatusControllerTest extends TestCase {
 		$this->assertSame( 'unknown', $pauses[0]['status'] );
 	}
 
+	public function test_今の停止と同じ停止は_終わり方が入っていてもongoingにする(): void {
+		$now = time();
+		AccountPause::recordRateLimited( 'amazon', $now - 60 );
+		// 何らかの前後で終わり方が入ってしまった履歴（今の停止の記録と同じ停止）。
+		$history           = $this->options[ PauseHistory::OPTION_PREFIX . 'amazon' ];
+		$history[0]['end'] = PauseHistory::END_SUPERSEDED;
+		$this->options[ PauseHistory::OPTION_PREFIX . 'amazon' ] = $history;
+		$this->cachedOptions                                     = array();
+
+		$pauses = $this->controller()->show( new WP_REST_Request() )->data['accounts'][0]['pauses'];
+
+		$this->assertSame( 'ongoing', $pauses[0]['status'] );
+	}
+
 	public function test_応答のキーは決まったものだけ(): void {
 		AccountPause::recordRateLimited( 'amazon', time() - 60 );
 		ApiUsage::record( 'amazon', ApiUsage::KIND_CALLS, time() );

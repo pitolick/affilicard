@@ -122,7 +122,7 @@ final class ApiStatusController {
 	 * @return array{reason: string, status: string, started: string, last_failed_at: string, failures: int, ended: string|null}
 	 */
 	private static function pauseEntry( array $entry, ?array $current ): array {
-		$status = $entry['end'] ?? ( PauseHistory::isCurrent( $entry, $current ) ? 'ongoing' : 'unknown' );
+		$status = PauseHistory::isCurrent( $entry, $current ) ? 'ongoing' : ( $entry['end'] ?? 'unknown' );
 		return array(
 			'reason'         => $entry['reason'],
 			'status'         => $status,

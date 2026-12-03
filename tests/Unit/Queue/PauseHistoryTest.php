@@ -169,6 +169,75 @@ final class PauseHistoryTest extends TestCase {
 		$this->assertNull( $entries[1]['end'] );
 	}
 
+	public function test_同じ秒に理由が変わったら_前の停止を替わった扱いにし今の停止は続いている(): void {
+		AccountPause::recordRateLimited( 'amazon', 1000 );
+		AccountPause::recordNotEligible( 'amazon', 1000 );
+		AccountPause::recordNotEligible( 'amazon', 1000 + 21600 );
+
+		$entries = PauseHistory::entries( 'amazon', 30000 );
+		$this->assertCount( 2, $entries );
+		$byReason = array_column( $entries, null, 'reason' );
+		$this->assertSame( PauseHistory::END_SUPERSEDED, $byReason[ AccountPause::REASON_RATE_LIMITED ]['end'] );
+		$this->assertNull( $byReason[ AccountPause::REASON_NOT_ELIGIBLE ]['end'] );
+		$this->assertTrue( PauseHistory::isCurrent( $byReason[ AccountPause::REASON_NOT_ELIGIBLE ], AccountPause::get( 'amazon' ) ) );
+	}
+
+	/**
+	 * A の成功が記録を消して終わりを付けた後、同じ秒に 429 を受けた B が同じ停止の続きを書き戻した。
+	 */
+	public function test_解けた後に同じ秒で同じ停止の続きが書き戻されたら_続いている扱いに戻す(): void {
+		AccountPause::recordRateLimited( 'amazon', 1000 );
+		$record = AccountPause::get( 'amazon' );
+		delete_option( AccountPause::OPTION_PREFIX . 'amazon' );
+		PauseHistory::recovered( 'amazon', $record, 1200 );
+		$this->assertSame( PauseHistory::END_RECOVERED, PauseHistory::entries( 'amazon', 1200 )[0]['end'] );
+
+		$continued = array_merge(
+			$record,
+			array(
+				'streak'  => 2,
+				'updated' => 1200,
+			)
+		);
+		update_option( AccountPause::OPTION_PREFIX . 'amazon', $continued, false );
+		PauseHistory::failed( 'amazon', $continued );
+
+		$entry = PauseHistory::entries( 'amazon', 1200 )[0];
+		$this->assertNull( $entry['end'] );
+		$this->assertNull( $entry['ended'] );
+	}
+
+	public function test_成功の後に同じ停止の続きが書き戻されていれば_終わりを付けない(): void {
+		AccountPause::recordRateLimited( 'amazon', 1000 );
+		$record = AccountPause::get( 'amazon' );
+		delete_option( AccountPause::OPTION_PREFIX . 'amazon' );
+		// A が履歴に終わりを付ける前に、B が続きを書き戻した（このリクエストのキャッシュには残らない）。
+		$this->options[ AccountPause::OPTION_PREFIX . 'amazon' ] = array_merge( $record, array( 'updated' => 1200 ) );
+
+		PauseHistory::recovered( 'amazon', $record, 1200 );
+
+		$this->assertNull( PauseHistory::entries( 'amazon', 1200 )[0]['end'] );
+	}
+
+	public function test_停止の記録が消えた後に遅れて届いた続きの書き込みは_解けた扱いを変えない(): void {
+		AccountPause::recordRateLimited( 'amazon', 1000 );
+		$late = array_merge(
+			AccountPause::get( 'amazon' ),
+			array(
+				'streak'  => 2,
+				'updated' => 1100,
+			)
+		);
+		AccountPause::recordSuccess( 'amazon', 1150, 1200 );
+
+		PauseHistory::failed( 'amazon', $late );
+
+		$entry = PauseHistory::entries( 'amazon', 1300 )[0];
+		$this->assertSame( PauseHistory::END_RECOVERED, $entry['end'] );
+		$this->assertSame( 1200, $entry['ended'] );
+		$this->assertSame( 2, $entry['failures'] );
+	}
+
 	public function test_別のワーカーが書いた履歴を落とさない(): void {
 		AccountPause::recordRateLimited( 'amazon', 1000 );
 		PauseHistory::entries( 'amazon', 1000 );

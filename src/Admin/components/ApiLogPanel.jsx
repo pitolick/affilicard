@@ -33,7 +33,8 @@ export function formatTime(iso, timeZone) {
 		try {
 			return date.toLocaleString(undefined, { ...options, timeZone });
 		} catch {
-			// WP の「UTC+9」のようなオフセット表記など、ブラウザが知らない名前はブラウザの時刻で出す。
+			// `+09:00` のようなオフセット（WP をオフセットで設定したサイト。古いブラウザは受け付けない）など、
+			// ブラウザが知らない名前はブラウザの時刻で出す。
 		}
 	}
 	return date.toLocaleString(undefined, options);

@@ -52,19 +52,25 @@ final class PauseHistory {
 	/**
 	 * 429 / 403 で停止を記録した（AccountPause::store から、保存した記録を渡して呼ぶ）。
 	 *
+	 * 今の停止かどうかは、時刻ではなく保存されている停止の記録（キャッシュを捨てて読み直す）で決める
+	 * （時刻は秒単位なので、同じ秒に別の書き込みがあると前後を決められない）。
+	 * - この記録が今の停止なら、この停止を続いている扱いにし（先に解けた・替わったとされていても戻す）、
+	 *   ほかの終わりを記録していない停止を「次の停止に替わった」にする
+	 * - 今の停止が別の停止なら（この書き込みが遅れて届いた）、この停止を「次の停止に替わった」にする
+	 * - 停止の記録が無ければ（成功で消えた後に遅れて届いた）、終わり方は変えない
+	 *
 	 * @param array{until: int, reason: string, since: int, streak: int, updated: int} $record
 	 */
 	public static function failed( string $account, array $record ): void {
 		if ( ! GeneralSettings::isApiLogEnabled() ) {
 			return;
 		}
-		$since   = $record['since'];
 		$entries = self::loadFresh( $account );
-		$index   = self::find( $entries, $record['reason'], $since );
+		$index   = self::find( $entries, $record['reason'], $record['since'] );
 		if ( null === $index ) {
 			$entries[] = array(
 				'reason'         => $record['reason'],
-				'started'        => $since,
+				'started'        => $record['since'],
 				'last_failed_at' => $record['updated'],
 				'failures'       => max( 1, $record['streak'] ),
 				'ended'          => null,
@@ -72,37 +78,30 @@ final class PauseHistory {
 			);
 			$index     = count( $entries ) - 1;
 		} else {
-			$entry                   = $entries[ $index ];
-			$entry['last_failed_at'] = max( $entry['last_failed_at'], $record['updated'] );
-			$entry['failures']       = max( $entry['failures'], $record['streak'] );
-			// 解けたあとに同じ停止の続きが書かれた（成功と並行して 429 を受けた）。停止の記録が残っているので戻す。
-			if ( self::END_RECOVERED === $entry['end'] && $record['updated'] > (int) $entry['ended'] ) {
-				$entry['ended'] = null;
-				$entry['end']   = null;
-			}
-			$entries[ $index ] = $entry;
+			$entries[ $index ]['last_failed_at'] = max( $entries[ $index ]['last_failed_at'], $record['updated'] );
+			$entries[ $index ]['failures']       = max( $entries[ $index ]['failures'], $record['streak'] );
 		}
 
-		// 終わりを記録していないほかの停止は、この停止より前に始まったものなら「次の停止に替わった」。
-		// この停止より後に始まった停止があれば、この記録のほうが古い（遅れて届いた）ので、こちらを替わった側にする。
-		foreach ( $entries as $i => $entry ) {
-			if ( null !== $entries[ $index ]['end'] && self::END_SUPERSEDED !== $entries[ $index ]['end'] ) {
-				break; // 解けた停止への遅れた書き込み。ほかの停止には触らない。
+		$current = self::currentPause( $account );
+		if ( self::isCurrent( $entries[ $index ], $current ) ) {
+			$entries[ $index ]['ended'] = null;
+			$entries[ $index ]['end']   = null;
+			foreach ( $entries as $i => $entry ) {
+				if ( $i !== $index && null === $entry['end'] ) {
+					$entries[ $i ]['end'] = self::END_SUPERSEDED;
+				}
 			}
-			if ( $i === $index || null !== $entry['end'] ) {
-				continue;
-			}
-			if ( $entry['started'] < $since ) {
-				$entries[ $i ]['end'] = self::END_SUPERSEDED;
-			} elseif ( null === $entries[ $index ]['end'] ) {
-				$entries[ $index ]['end'] = self::END_SUPERSEDED;
-			}
+		} elseif ( null !== $current && null === $entries[ $index ]['end'] ) {
+			$entries[ $index ]['end'] = self::END_SUPERSEDED;
 		}
 		self::save( $account, $entries, $record['updated'] );
 	}
 
 	/**
 	 * 取得に成功して停止が解けた（AccountPause::recordSuccess で記録を消したときに、消した記録を渡して呼ぶ）。
+	 *
+	 * 消した後に別のワーカーが同じ停止の続きを書き戻していれば（成功と並行して 429 を受けた）、
+	 * 停止は続いているので終わりを付けない。
 	 *
 	 * @param array{until: int, reason: string, since: int, streak: int, updated: int} $record 消した記録。
 	 * @param int                                                                      $now    成功した時刻。
@@ -114,7 +113,9 @@ final class PauseHistory {
 		$entries = self::loadFresh( $account );
 		$index   = self::find( $entries, $record['reason'], $record['since'] );
 		// 記録を OFF にしていた間に始まった停止は、履歴に無いので何もしない。
-		if ( null === $index || self::END_RECOVERED === $entries[ $index ]['end'] ) {
+		if ( null === $index
+			|| self::END_RECOVERED === $entries[ $index ]['end']
+			|| self::isCurrent( $entries[ $index ], self::currentPause( $account ) ) ) {
 			return;
 		}
 		// 先に「次の停止に替わった」とされていても、解けたことが分かったので解けたにする。
@@ -165,6 +166,16 @@ final class PauseHistory {
 	 */
 	private static function save( string $account, array $entries, int $now ): void {
 		update_option( self::OPTION_PREFIX . $account, self::withinRetention( $entries, $now, AccountPause::get( $account ) ), false );
+	}
+
+	/**
+	 * 保存されている今の停止の記録（別のワーカーが書いた記録を見落とさないよう、キャッシュを捨てて読む）。
+	 *
+	 * @return array{until: int, reason: string, since: int, streak: int, updated: int}|null
+	 */
+	private static function currentPause( string $account ): ?array {
+		OptionCache::forget( AccountPause::OPTION_PREFIX . $account );
+		return AccountPause::get( $account );
 	}
 
 	/**
