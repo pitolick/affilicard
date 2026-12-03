@@ -13,13 +13,17 @@ use Affilicard\Util\OptionCache;
  * 掃引はカーソル方式で何回かに分けて走る（QueueMaintenance::sweep）ので、途中の集計を option に
  * 持ち越す。カーソルを巻き戻して同じ商品をもう一度読んだときに二重に数えないよう、数え終えた最後の
  * post_id（`counted_through`）も残す（掃引は post_id の昇順に読む）。カーソルが 0（周回の始まり）なら
- * 集計を空にして数え直す。前の周回が終わった時刻（`last_pass_at`）は、周回と周回の間隔を記録するために残す。
+ * 集計を空にして数え直す。前に記録した周回が終わった時刻（`last_pass_at`）は、周回と周回の間隔を記録するために残す。
  *
  * 次に読み始める位置（`next_cursor`）も残し、掃引のカーソルと食い違ったら（周回の途中でこのクラスを
  * 入れた更新・古い版へ戻して上げ直した・「記録を消す」で集計を消した等）、その周回は先頭から数えていないので
  * 記録しない（`partial`）。記録すると、カーソルより手前の鮮度切れが抜けて少なく出る。
- * 記録を OFF にしていた間に数えた件数も残さない（OFF のまま呼び出しが始まった周回は記録しない。
- * PauseHistory が OFF の間に始まった停止を記録しないのと同じ扱い）。周回の時刻だけは進める。
+ * 記録を OFF にしていた間に数えた件数も残さない（記録が OFF の状態で始まった呼び出しを含む周回と、
+ * 終わったときに OFF だった周回は記録しない。PauseHistory が OFF の間に始まった停止を記録しないのと同じ扱い）。
+ * 1 回の呼び出しの途中で OFF にしてその呼び出しの間に ON に戻したときは見分けない。
+ *
+ * 前の周回の時刻（`last_pass_at`）は記録した周回のものだけを残す。記録しなかった周回をはさむと、次に記録する
+ * 周回の間隔はその周回をまたいで長く出る（先頭から数えていない周回では、前の周回が分からないので null）。
  *
  * 書くのは掃引だけ（一度に 1 つしか動かない）。option に保存する（autoload しない）。
  */
@@ -82,13 +86,15 @@ final class FreshnessTally {
 	 */
 	public function finish( bool $completed, int $now, int $nextCursor ): void {
 		if ( $completed ) {
-			if ( ! $this->state['partial'] ) {
+			$recorded = ! $this->state['partial'] && GeneralSettings::isApiLogEnabled();
+			if ( $recorded ) {
 				foreach ( $this->state['accounts'] as $account => $counts ) {
 					PriceFreshnessLog::recordPass( (string) $account, $counts, $now, $this->state['last_pass_at'] );
 				}
 			}
-			// 途中から数えた周回も、掃引は最後まで読んだので、終わった時刻は次の周回の間隔に使える。
-			$this->state = self::emptyState( $now );
+			// 間隔は「前に記録した周回」から測る。記録しなかった周回の時刻を使うと、読む側に見えない
+			// 周回をはさんだ間隔が短く見える（OFF の期間をまたいでも表示期限より短く出てしまう）。
+			$this->state = self::emptyState( $recorded ? $now : $this->state['last_pass_at'] );
 		} else {
 			$this->state['next_cursor'] = $nextCursor;
 		}

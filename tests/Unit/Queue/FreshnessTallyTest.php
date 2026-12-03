@@ -114,21 +114,46 @@ final class FreshnessTallyTest extends TestCase {
 		);
 	}
 
-	public function test_記録がOFFでも周回の時刻は進め_ONに戻した後の間隔を小さく見せない(): void {
+	public function test_記録がOFFの間に終わった周回の時刻は使わず_ONに戻した後の間隔はOFFの期間をまたぐ(): void {
+		$tally = new FreshnessTally();
+		$tally->begin( 0 );
+		$tally->addProduct( 1, self::counts( 'amazon', 1, 0 ) );
+		$tally->finish( true, 7 * self::HOUR, 0 );
+
 		$this->setApiLogSettings( false, 7 );
 		$tally = new FreshnessTally();
 		$tally->begin( 0 );
 		$tally->addProduct( 1, self::counts( 'amazon', 1, 0 ) );
-		$tally->finish( true, 10 * self::HOUR, 0 );
-		$this->assertSame( array(), PriceFreshnessLog::days( 'amazon', 10 * self::HOUR ) );
+		$tally->finish( true, 26 * self::HOUR, 0 );
+		$this->assertSame( 7 * self::HOUR, $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_at'] );
 
 		$this->setApiLogSettings( true, 7 );
 		$tally = new FreshnessTally();
 		$tally->begin( 0 );
 		$tally->addProduct( 1, self::counts( 'amazon', 1, 0 ) );
-		$tally->finish( true, 13 * self::HOUR, 0 );
+		$tally->finish( true, 29 * self::HOUR, 0 );
 
-		$this->assertSame( 3 * self::HOUR, PriceFreshnessLog::days( 'amazon', 13 * self::HOUR )[0]['max_gap_seconds'] );
+		// 翌日の記録。OFF の間の周回（26 時）からの 3 時間ではなく、前に記録した周回（7 時）からの 22 時間。
+		$days = PriceFreshnessLog::days( 'amazon', 29 * self::HOUR );
+		$this->assertSame( '1970-01-02', $days[1]['date'] );
+		$this->assertSame( 22 * self::HOUR, $days[1]['max_gap_seconds'] );
+	}
+
+	public function test_周回が終わったときに記録がOFFなら記録せず時刻も進めない(): void {
+		$tally = new FreshnessTally();
+		$tally->begin( 0 );
+		$tally->addProduct( 1, self::counts( 'amazon', 1, 1 ) );
+		$tally->finish( false, 0, 1 );
+
+		// 続きの呼び出しは ON で始まったが、周回が終わる前に OFF にした。
+		$tally = new FreshnessTally();
+		$tally->begin( 1 );
+		$this->setApiLogSettings( false, 7 );
+		$tally->finish( true, self::HOUR, 0 );
+		$this->setApiLogSettings( true, 7 );
+
+		$this->assertSame( array(), PriceFreshnessLog::days( 'amazon', self::HOUR ) );
+		$this->assertNull( $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_at'] );
 	}
 
 	public function test_保存の形が崩れていたら空から始める(): void {
@@ -157,7 +182,7 @@ final class FreshnessTallyTest extends TestCase {
 		$this->assertSame( array(), PriceFreshnessLog::days( 'dmm', self::HOUR ) );
 	}
 
-	public function test_前回の続きでない位置から始めた周回は記録せず_終わった時刻だけ残す(): void {
+	public function test_前回の続きでない位置から始めた周回は記録せず_次の周回の間隔は分からないとする(): void {
 		// 周回の途中（カーソル 7）でこのクラスを入れた更新。7 より手前の鮮度切れは数えていない。
 		$tally = new FreshnessTally();
 		$tally->begin( 7 );
@@ -166,7 +191,7 @@ final class FreshnessTallyTest extends TestCase {
 
 		$this->assertSame( array(), PriceFreshnessLog::days( 'amazon', 10 * self::HOUR ) );
 
-		// 次の周回は先頭から数えるので記録し、間隔は途中から数えた周回が終わった時刻から測る。
+		// 次の周回は先頭から数えるので記録する。
 		$tally = new FreshnessTally();
 		$tally->begin( 0 );
 		$tally->addProduct( 3, self::counts( 'amazon', 2, 1 ) );
@@ -174,7 +199,8 @@ final class FreshnessTallyTest extends TestCase {
 
 		$day = PriceFreshnessLog::days( 'amazon', 13 * self::HOUR )[0];
 		$this->assertSame( 1, $day['stale_max'] );
-		$this->assertSame( 3 * self::HOUR, $day['max_gap_seconds'] );
+		// 途中から数えた周回は記録していないので、その前の周回は分からない。
+		$this->assertNull( $day['max_gap_seconds'] );
 	}
 
 	public function test_保存した続きの位置とカーソルが食い違ったら_その周回は記録しない(): void {
@@ -198,7 +224,8 @@ final class FreshnessTallyTest extends TestCase {
 		$tally->finish( true, 3 * self::HOUR, 0 );
 
 		$this->assertSame( array(), PriceFreshnessLog::days( 'amazon', 3 * self::HOUR ) );
-		$this->assertSame( 3 * self::HOUR, $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_at'] );
+		// 古い版へ戻していた間のことは分からないので、前の周回の時刻（1 時）も使わない。
+		$this->assertNull( $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_at'] );
 	}
 
 	public function test_別のワーカーが書いた集計を読み直す(): void {
@@ -243,13 +270,14 @@ final class FreshnessTallyTest extends TestCase {
 		$tally->finish( true, 2 * self::HOUR, 0 );
 
 		$this->assertSame( array(), PriceFreshnessLog::days( 'amazon', 2 * self::HOUR ) );
-		$this->assertSame( 2 * self::HOUR, $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_at'] );
 
-		// 次の先頭からの周回は記録する。
+		// 次の先頭からの周回は記録する。前に記録した周回は無いので、間隔は分からない。
 		$tally = new FreshnessTally();
 		$tally->begin( 0 );
 		$tally->addProduct( 3, self::counts( 'amazon', 1, 0 ) );
 		$tally->finish( true, 5 * self::HOUR, 0 );
-		$this->assertSame( 3 * self::HOUR, PriceFreshnessLog::days( 'amazon', 5 * self::HOUR )[0]['max_gap_seconds'] );
+		$day = PriceFreshnessLog::days( 'amazon', 5 * self::HOUR )[0];
+		$this->assertSame( 1, $day['offers_max'] );
+		$this->assertNull( $day['max_gap_seconds'] );
 	}
 }

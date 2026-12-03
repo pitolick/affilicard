@@ -2150,7 +2150,8 @@ final class QueueMaintenanceTest extends TestCase {
 		$this->assertTrue( $result );
 		// 50 より手前の鮮度切れを数えていないので、1 周ぶんとして書かない（少なく出さない）。
 		$this->assertNull( $this->freshnessRow( 'rakuten' ) );
-		$this->assertIsInt( $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_at'] );
+		// 記録しなかった周回の時刻は、次の周回の間隔に使わない。
+		$this->assertNull( $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_at'] );
 	}
 
 	public function test_sweep_鮮度を数えるときは別のワーカーが進めたカーソルを読み直す(): void {
