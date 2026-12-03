@@ -55,6 +55,10 @@ final class ApiStatusController {
 		);
 	}
 
+	/**
+	 * `affilicard_api_status_capability` フィルタは primitive capability（`edit_posts` など）を返すこと。
+	 * `edit_post` のような meta capability は投稿 ID を渡さないため、誰も読めなくなる。
+	 */
 	public function canRead(): bool {
 		$capability = apply_filters( 'affilicard_api_status_capability', 'edit_posts' );
 		return is_string( $capability ) && '' !== $capability && current_user_can( $capability );
@@ -75,7 +79,7 @@ final class ApiStatusController {
 				'label'         => null !== $definition ? $definition->label() : $code,
 				'usage'         => ApiUsage::days( $code, $now ),
 				'pauses'        => array_map(
-					static fn( array $entry ): array => self::pauseEntry( $entry, null !== $current ),
+					static fn( array $entry ): array => self::pauseEntry( $entry, $current ),
 					PauseHistory::entries( $code, $now )
 				),
 				'current_pause' => null === $current ? null : array(
@@ -104,20 +108,21 @@ final class ApiStatusController {
 	}
 
 	public function destroy( WP_REST_Request $request ): WP_REST_Response {
-		ApiLog::delete( ApiLog::accountCodes( $this->accountCodes, $this->accountRegistry ) );
+		ApiLog::deleteAll();
 		return new WP_REST_Response( array( 'ok' => true ), 200 );
 	}
 
 	/**
-	 * 停止の履歴 1 件。status は ongoing（続いている）/ recovered（取得に成功して解けた）/
-	 * superseded（終わりを見ないまま次の停止に替わった）/ unknown（今の停止は無いが、終わりを
-	 * 記録していない。記録を OFF にしていた間に解けたなど）。
+	 * 停止の履歴 1 件。status は ongoing（今の停止＝AccountPause の記録と同じ停止）/ recovered（取得に
+	 * 成功して解けた）/ superseded（終わりを記録しないまま次の停止が始まった）/ unknown（終わりを記録して
+	 * いない。記録を OFF にしていた間に解けたなど）。
 	 *
 	 * @param array{reason: string, started: int, last_failed_at: int, failures: int, ended: int|null, end: string|null} $entry
+	 * @param array{until: int, reason: string, since: int, streak: int, updated: int}|null                              $current
 	 * @return array{reason: string, status: string, started: string, last_failed_at: string, failures: int, ended: string|null}
 	 */
-	private static function pauseEntry( array $entry, bool $hasCurrentPause ): array {
-		$status = $entry['end'] ?? ( $hasCurrentPause ? 'ongoing' : 'unknown' );
+	private static function pauseEntry( array $entry, ?array $current ): array {
+		$status = $entry['end'] ?? ( PauseHistory::isCurrent( $entry, $current ) ? 'ongoing' : 'unknown' );
 		return array(
 			'reason'         => $entry['reason'],
 			'status'         => $status,

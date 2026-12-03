@@ -15,17 +15,29 @@ use Affilicard\Util\OptionCache;
  *
  * 1 件は次の形（時刻は UNIX 秒）:
  * - reason: `rate_limited`（429）/ `not_eligible`（403）
- * - started: 停止が始まった時刻
- * - last_failed_at / failures: 停止中に最後に失敗した時刻と、失敗した回数
+ * - started: 停止が始まった時刻（AccountPause の記録の since）
+ * - last_failed_at / failures: 停止中に最後に失敗した時刻と、失敗した回数（AccountPause の streak）
  * - ended / end: 終わり方。`recovered`（取得に成功して解けた・ended は成功した時刻）、
- *   `superseded`（終わりを見ないまま次の停止に替わった・ended は null）、null（続いている）
+ *   `superseded`（終わりを見ないまま次の停止が始まった・ended は null）、null（終わりを記録していない）
  *
- * 終わりを見ていない停止に時刻をでっち上げない。`superseded` と続いているものは ended を null にする
- * （記録を OFF にしていた間に解けた停止も、終わりは分からない）。
+ * ## 同じ停止の見分け方
+ *
+ * 1 回の停止は (reason, started) で見分ける。AccountPause は 1 回の停止の間 since を変えないので、
+ * 同じ記録から何度書いても 1 件にまとまる（同時に動くワーカーの書き込みが前後しても行が重複しない）。
+ * 終わりも、消した記録の since の停止だけに付ける。
+ *
+ * 終わりを見ていない停止に時刻をでっち上げない。`superseded` と、終わりを記録していないもの
+ * （記録を OFF にしていた間に解けたなど）は ended を null にする。
+ *
+ * ## 残す期間
  *
  * 設定「API の利用記録を残す」が OFF の間は書かない（今ある履歴は消さない）。残す日数は ApiUsage と
- * 同じ設定。終わった停止は終わり（終わりが分からなければ最後に失敗した時刻）が日数より古くなったら捨て、
- * 続いている停止は残す。万一の膨張に備え件数にも上限を置く。option に保存する（autoload しない）。
+ * 同じ設定・同じ区切り（今日を 1 日目に暦の日で数える）。終わった日（終わりが分からなければ最後に
+ * 失敗した日）が区切りより古い停止を捨てる。今の停止（AccountPause の記録と同じ停止）は日数に関係なく
+ * 残す。万一の膨張に備え件数にも上限を置く。option に保存する（autoload しない）。
+ *
+ * 同時に動くワーカーどうしの読み書きは排他しない（ほぼ同時に書くと、片方の更新が後から書いた側に
+ * 上書きされることがある）。
  */
 final class PauseHistory {
 
@@ -38,51 +50,76 @@ final class PauseHistory {
 	private const MAX_ENTRIES = 500;
 
 	/**
-	 * 429 / 403 で停止を記録した（AccountPause::store から呼ぶ）。
+	 * 429 / 403 で停止を記録した（AccountPause::store から、保存した記録を渡して呼ぶ）。
 	 *
-	 * @param array{until: int, reason: string, since: int, streak: int, updated: int} $record AccountPause が保存した記録。
-	 * @param bool                                                                     $isNew  新しい停止として数え始めたか。
+	 * @param array{until: int, reason: string, since: int, streak: int, updated: int} $record
 	 */
-	public static function failed( string $account, array $record, bool $isNew, int $now ): void {
+	public static function failed( string $account, array $record ): void {
 		if ( ! GeneralSettings::isApiLogEnabled() ) {
 			return;
 		}
+		$since   = $record['since'];
 		$entries = self::loadFresh( $account );
-		$open    = self::openIndex( $entries );
-		if ( $isNew || null === $open || $entries[ $open ]['reason'] !== $record['reason'] ) {
-			if ( null !== $open ) {
-				$entries[ $open ]['end'] = self::END_SUPERSEDED;
-			}
+		$index   = self::find( $entries, $record['reason'], $since );
+		if ( null === $index ) {
 			$entries[] = array(
 				'reason'         => $record['reason'],
-				'started'        => $record['since'] > 0 ? $record['since'] : $now,
-				'last_failed_at' => $now,
-				// 記録が OFF の間に始まった停止の続きなら、それまでの失敗の回数（streak）から数える。
-				'failures'       => $isNew ? 1 : max( 1, $record['streak'] ),
+				'started'        => $since,
+				'last_failed_at' => $record['updated'],
+				'failures'       => max( 1, $record['streak'] ),
 				'ended'          => null,
 				'end'            => null,
 			);
+			$index     = count( $entries ) - 1;
 		} else {
-			$entries[ $open ]['last_failed_at'] = $now;
-			++$entries[ $open ]['failures'];
+			$entry                   = $entries[ $index ];
+			$entry['last_failed_at'] = max( $entry['last_failed_at'], $record['updated'] );
+			$entry['failures']       = max( $entry['failures'], $record['streak'] );
+			// 解けたあとに同じ停止の続きが書かれた（成功と並行して 429 を受けた）。停止の記録が残っているので戻す。
+			if ( self::END_RECOVERED === $entry['end'] && $record['updated'] > (int) $entry['ended'] ) {
+				$entry['ended'] = null;
+				$entry['end']   = null;
+			}
+			$entries[ $index ] = $entry;
 		}
-		self::save( $account, $entries, $now );
+
+		// 終わりを記録していないほかの停止は、この停止より前に始まったものなら「次の停止に替わった」。
+		// この停止より後に始まった停止があれば、この記録のほうが古い（遅れて届いた）ので、こちらを替わった側にする。
+		foreach ( $entries as $i => $entry ) {
+			if ( null !== $entries[ $index ]['end'] && self::END_SUPERSEDED !== $entries[ $index ]['end'] ) {
+				break; // 解けた停止への遅れた書き込み。ほかの停止には触らない。
+			}
+			if ( $i === $index || null !== $entry['end'] ) {
+				continue;
+			}
+			if ( $entry['started'] < $since ) {
+				$entries[ $i ]['end'] = self::END_SUPERSEDED;
+			} elseif ( null === $entries[ $index ]['end'] ) {
+				$entries[ $index ]['end'] = self::END_SUPERSEDED;
+			}
+		}
+		self::save( $account, $entries, $record['updated'] );
 	}
 
 	/**
-	 * 取得に成功して停止が解けた（AccountPause::recordSuccess で停止を消したときに呼ぶ）。
+	 * 取得に成功して停止が解けた（AccountPause::recordSuccess で記録を消したときに、消した記録を渡して呼ぶ）。
+	 *
+	 * @param array{until: int, reason: string, since: int, streak: int, updated: int} $record 消した記録。
+	 * @param int                                                                      $now    成功した時刻。
 	 */
-	public static function recovered( string $account, int $now ): void {
+	public static function recovered( string $account, array $record, int $now ): void {
 		if ( ! GeneralSettings::isApiLogEnabled() ) {
 			return;
 		}
 		$entries = self::loadFresh( $account );
-		$open    = self::openIndex( $entries );
-		if ( null === $open ) {
+		$index   = self::find( $entries, $record['reason'], $record['since'] );
+		// 記録を OFF にしていた間に始まった停止は、履歴に無いので何もしない。
+		if ( null === $index || self::END_RECOVERED === $entries[ $index ]['end'] ) {
 			return;
 		}
-		$entries[ $open ]['ended'] = $now;
-		$entries[ $open ]['end']   = self::END_RECOVERED;
+		// 先に「次の停止に替わった」とされていても、解けたことが分かったので解けたにする。
+		$entries[ $index ]['ended'] = $now;
+		$entries[ $index ]['end']   = self::END_RECOVERED;
 		self::save( $account, $entries, $now );
 	}
 
@@ -92,18 +129,28 @@ final class PauseHistory {
 	 * @return list<array{reason: string, started: int, last_failed_at: int, failures: int, ended: int|null, end: string|null}>
 	 */
 	public static function entries( string $account, int $now ): array {
-		return self::withinRetention( self::load( $account ), $now );
+		return self::withinRetention( self::load( $account ), $now, AccountPause::get( $account ) );
+	}
+
+	/**
+	 * 停止の記録（AccountPause）と同じ停止か。
+	 *
+	 * @param array{reason: string, started: int}                                           $entry
+	 * @param array{until: int, reason: string, since: int, streak: int, updated: int}|null $current
+	 */
+	public static function isCurrent( array $entry, ?array $current ): bool {
+		return null !== $current && $current['reason'] === $entry['reason'] && $current['since'] === $entry['started'];
 	}
 
 	/**
 	 * 残す日数より古い履歴を捨てる（設定で日数を短くしたとき）。
 	 */
 	public static function prune( string $account, int $now ): void {
-		$entries = self::load( $account );
+		$entries = self::loadFresh( $account );
 		if ( array() === $entries ) {
 			return;
 		}
-		$kept = self::withinRetention( $entries, $now );
+		$kept = self::withinRetention( $entries, $now, AccountPause::get( $account ) );
 		if ( count( $kept ) !== count( $entries ) ) {
 			update_option( self::OPTION_PREFIX . $account, $kept, false );
 		}
@@ -117,17 +164,15 @@ final class PauseHistory {
 	 * @param list<array{reason: string, started: int, last_failed_at: int, failures: int, ended: int|null, end: string|null}> $entries
 	 */
 	private static function save( string $account, array $entries, int $now ): void {
-		update_option( self::OPTION_PREFIX . $account, self::withinRetention( $entries, $now ), false );
+		update_option( self::OPTION_PREFIX . $account, self::withinRetention( $entries, $now, AccountPause::get( $account ) ), false );
 	}
 
 	/**
-	 * 続いている停止（end が null）のうち最後のもの。
-	 *
 	 * @param list<array{reason: string, started: int, last_failed_at: int, failures: int, ended: int|null, end: string|null}> $entries
 	 */
-	private static function openIndex( array $entries ): ?int {
-		for ( $i = count( $entries ) - 1; $i >= 0; $i-- ) {
-			if ( null === $entries[ $i ]['end'] ) {
+	private static function find( array $entries, string $reason, int $started ): ?int {
+		foreach ( $entries as $i => $entry ) {
+			if ( $entry['reason'] === $reason && $entry['started'] === $started ) {
 				return $i;
 			}
 		}
@@ -136,14 +181,16 @@ final class PauseHistory {
 
 	/**
 	 * @param list<array{reason: string, started: int, last_failed_at: int, failures: int, ended: int|null, end: string|null}> $entries
+	 * @param array{until: int, reason: string, since: int, streak: int, updated: int}|null                                    $current 今の停止の記録。
 	 * @return list<array{reason: string, started: int, last_failed_at: int, failures: int, ended: int|null, end: string|null}>
 	 */
-	private static function withinRetention( array $entries, int $now ): array {
-		$cutoff = $now - GeneralSettings::apiLogRetentionDays() * DAY_IN_SECONDS;
+	private static function withinRetention( array $entries, int $now, ?array $current ): array {
+		$cutoff = ApiUsage::retentionCutoffDate( $now );
 		$kept   = array_values(
 			array_filter(
 				$entries,
-				static fn( array $entry ): bool => null === $entry['end'] || ( $entry['ended'] ?? $entry['last_failed_at'] ) >= $cutoff
+				static fn( array $entry ): bool => self::isCurrent( $entry, $current )
+					|| wp_date( 'Y-m-d', $entry['ended'] ?? $entry['last_failed_at'] ) >= $cutoff
 			)
 		);
 		usort( $kept, static fn( array $a, array $b ): int => $a['started'] <=> $b['started'] );

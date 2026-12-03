@@ -14,9 +14,11 @@ use Affilicard\Util\OptionCache;
  * 日付はサイトのタイムゾーンで区切る。
  *
  * - 設定「API の利用記録を残す」（`api_log_enabled`）が OFF なら新しく数えない。今ある記録は消さない。
- * - 残す日数は設定「記録を残す日数」（`api_log_retention_days`・既定 7 日）。記録するたびと
- *   prune() で古い日を捨てる。読むとき（days()）も日数の内側だけを返す（OFF の間は記録が
- *   書かれず切り詰めも起きないため）。
+ * - 残す日数は設定「記録を残す日数」（`api_log_retention_days`・既定 7 日・今日を 1 日目に暦の日で数える）。
+ *   記録するたびと prune() で古い日を捨てる。読むとき（days()）も日数の内側だけを返す（OFF の間は
+ *   記録が書かれず切り詰めも起きないため）。
+ * - 同時に動くワーカーどうしの読み書きは排他しない。ほぼ同時に足すと、回数が少なめになることがある
+ *   （目安の数として使う）。リクエスト内キャッシュの古さで落とすことはない。
  *
  * 集計は「API に届いた呼び出し」だけを数える（通信断・認証前の失敗は API の上限を消費しない）。
  * option に保存する（autoload しない）。
@@ -91,13 +93,27 @@ final class ApiUsage {
 	}
 
 	/**
-	 * 残す日数の内側の日だけを、日付の新しい順に返す。今日（$now の日）を 1 日目に数える。
+	 * 残す日数の内側でいちばん古い日（サイトのタイムゾーンの Y-m-d）。今日（$now の日）を 1 日目に数える。
+	 * PauseHistory も同じ区切りを使う。
+	 *
+	 * 暦の日で数える（`$now - N * 86400` だと、夏時間の切り替わる日に 1 日ずれる）。
+	 */
+	public static function retentionCutoffDate( int $now ): string {
+		$days = GeneralSettings::apiLogRetentionDays() - 1;
+		return ( new \DateTimeImmutable( '@' . $now ) )
+			->setTimezone( wp_timezone() )
+			->modify( '-' . $days . ' days' )
+			->format( 'Y-m-d' );
+	}
+
+	/**
+	 * 残す日数の内側の日だけを、日付の新しい順に返す。
 	 *
 	 * @param array<string, array{calls: int, rate_limited: int, not_eligible: int}> $days
 	 * @return array<string, array{calls: int, rate_limited: int, not_eligible: int}>
 	 */
 	private static function withinRetention( array $days, int $now ): array {
-		$cutoff = wp_date( 'Y-m-d', $now - ( GeneralSettings::apiLogRetentionDays() - 1 ) * DAY_IN_SECONDS );
+		$cutoff = self::retentionCutoffDate( $now );
 		$kept   = array();
 		foreach ( $days as $date => $counts ) {
 			if ( $date >= $cutoff ) {

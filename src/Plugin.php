@@ -181,7 +181,7 @@ final class Plugin {
 		$rest->register();
 
 		// 設定で API の利用記録を残す日数を短くしたら、その場で古い記録を捨てる。
-		ApiLog::register( ApiLog::accountCodes( $automaticAccountCodes, $accounts ) );
+		ApiLog::register();
 
 		// ブロックエディタ（core-data）からの保存は wp/v2 の meta 経由で listings を書き、
 		// ProductRepository::saveMeta() を通らない。身元を訂正された購入リンクの

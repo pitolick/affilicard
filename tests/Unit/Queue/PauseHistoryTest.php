@@ -25,6 +25,7 @@ final class PauseHistoryTest extends TestCase {
 	}
 
 	public function tearDown(): void {
+		$this->tearDownStoredAccounts();
 		WP_Mock::tearDown();
 		Mockery::close();
 		parent::tearDown();
@@ -89,17 +90,83 @@ final class PauseHistoryTest extends TestCase {
 		$this->assertNull( $entries[0]['end'], 'OFF の間に解けた停止の終わりは分からない' );
 	}
 
-	public function test_記録がOFFの間に始まった停止の続きは_それまでの失敗の回数から数える(): void {
-		$this->setApiLogSettings( false, 7 );
+	/**
+	 * OFF の間に停止が解け、同じ理由の次の停止が始まった。ON に戻した後の失敗を、前の停止の続きにしない。
+	 */
+	public function test_記録がOFFの間に解けて同じ理由の次の停止が始まっても_別の停止として残す(): void {
 		AccountPause::recordRateLimited( 'amazon', 1000 );
-		AccountPause::recordRateLimited( 'amazon', 1100 );
+		$this->setApiLogSettings( false, 7 );
+		AccountPause::recordSuccess( 'amazon', 1500, 1500 );
+		AccountPause::recordRateLimited( 'amazon', 5000 );
 		$this->setApiLogSettings( true, 7 );
-		AccountPause::recordRateLimited( 'amazon', 1300 );
+		AccountPause::recordRateLimited( 'amazon', 5100 );
 
-		$entries = PauseHistory::entries( 'amazon', 1400 );
+		$entries = PauseHistory::entries( 'amazon', 5200 );
+		$this->assertCount( 2, $entries );
+		$this->assertSame( 1000, $entries[0]['started'] );
+		$this->assertSame( 1000, $entries[0]['last_failed_at'] );
+		$this->assertSame( PauseHistory::END_SUPERSEDED, $entries[0]['end'] );
+		$this->assertNull( $entries[0]['ended'] );
+		$this->assertSame( 5000, $entries[1]['started'] );
+		$this->assertSame( 2, $entries[1]['failures'], 'OFF の間の失敗も停止の記録（streak）から数える' );
+		$this->assertTrue( PauseHistory::isCurrent( $entries[1], AccountPause::get( 'amazon' ) ) );
+	}
+
+	/**
+	 * 成功（ワーカー A）が停止の記録を消してから履歴に終わりを付けるまでの間に、ワーカー B が 429 を受けて
+	 * 新しい停止を書いた。A の終わりは消した停止にだけ付き、B の停止は続いたまま 1 件にまとまる。
+	 */
+	public function test_成功と並行して受けた429の停止は_解けた扱いにならず重複もしない(): void {
+		AccountPause::recordRateLimited( 'amazon', 1000 );
+		$removed = AccountPause::get( 'amazon' );
+		// A: 記録を消す。
+		delete_option( AccountPause::OPTION_PREFIX . 'amazon' );
+		// B: 新しい停止として 429 を記録する。
+		AccountPause::recordRateLimited( 'amazon', 2000 );
+		// A: 履歴に終わりを付ける。
+		PauseHistory::recovered( 'amazon', $removed, 1990 );
+		// B: 同じ停止の続き。
+		AccountPause::recordRateLimited( 'amazon', 2100 );
+
+		$entries = PauseHistory::entries( 'amazon', 2200 );
+		$this->assertCount( 2, $entries );
+		$this->assertSame( PauseHistory::END_RECOVERED, $entries[0]['end'] );
+		$this->assertSame( 1990, $entries[0]['ended'] );
+		$this->assertSame( 2000, $entries[1]['started'] );
+		$this->assertNull( $entries[1]['end'] );
+		$this->assertSame( 2, $entries[1]['failures'] );
+	}
+
+	/**
+	 * ほぼ同時の 429 が 2 つ。A が停止の記録を書いた後、A が履歴を書く前に、B が続きとして記録と履歴を書いた。
+	 */
+	public function test_ほぼ同時の429で履歴の書き込みが前後しても1件にまとまる(): void {
+		AccountPause::recordRateLimited( 'amazon', 1000 );
+		$first = AccountPause::get( 'amazon' );
+		delete_option( PauseHistory::OPTION_PREFIX . 'amazon' );
+		// B の続き（A の履歴より先に書かれた）。
+		AccountPause::recordRateLimited( 'amazon', 1001 );
+		// 遅れて A の履歴。
+		PauseHistory::failed( 'amazon', $first );
+
+		$entries = PauseHistory::entries( 'amazon', 1100 );
 		$this->assertCount( 1, $entries );
 		$this->assertSame( 1000, $entries[0]['started'] );
-		$this->assertSame( 3, $entries[0]['failures'] );
+		$this->assertSame( 1001, $entries[0]['last_failed_at'] );
+		$this->assertSame( 2, $entries[0]['failures'] );
+		$this->assertNull( $entries[0]['end'] );
+	}
+
+	public function test_新しい停止より遅れて届いた古い停止の書き込みは_新しい停止を替わった扱いにしない(): void {
+		AccountPause::recordRateLimited( 'amazon', 1000 );
+		$old = AccountPause::get( 'amazon' );
+		AccountPause::recordNotEligible( 'amazon', 2000 );
+
+		PauseHistory::failed( 'amazon', array_merge( $old, array( 'updated' => 1500 ) ) );
+
+		$entries = PauseHistory::entries( 'amazon', 2100 );
+		$this->assertSame( PauseHistory::END_SUPERSEDED, $entries[0]['end'] );
+		$this->assertNull( $entries[1]['end'] );
 	}
 
 	public function test_別のワーカーが書いた履歴を落とさない(): void {
@@ -125,7 +192,17 @@ final class PauseHistoryTest extends TestCase {
 			),
 		);
 
-		PauseHistory::recovered( 'amazon', 1400 );
+		PauseHistory::recovered(
+			'amazon',
+			array(
+				'until'   => 1300 + 21600,
+				'reason'  => AccountPause::REASON_NOT_ELIGIBLE,
+				'since'   => 1300,
+				'streak'  => 1,
+				'updated' => 1300,
+			),
+			1400
+		);
 
 		$entries = PauseHistory::entries( 'amazon', 1400 );
 		$this->assertCount( 2, $entries );
@@ -133,18 +210,29 @@ final class PauseHistoryTest extends TestCase {
 		$this->assertSame( 1400, $entries[1]['ended'] );
 	}
 
-	public function test_終わった停止は残す日数を過ぎたら捨て_続いている停止は残す(): void {
+	public function test_残す日数は今日を1日目に暦の日で数え_今の停止は日数に関係なく残す(): void {
 		$this->setApiLogSettings( true, 3 );
+		// 1 日目（1970-01-01）に解けた停止と、1 日目に始まって続いている停止。
 		AccountPause::recordRateLimited( 'amazon', 0 );
 		AccountPause::recordSuccess( 'amazon', 100, 100 );
 		AccountPause::recordNotEligible( 'amazon', 200 );
 
-		// 3 日後の時点では、終わった停止（100 に終わり）は日数の内側（3 日ちょうどまで）。
-		$this->assertCount( 2, PauseHistory::entries( 'amazon', 100 + 3 * self::DAY ) );
-		// それを過ぎると終わった停止は捨て、続いている停止は残す。
-		$entries = PauseHistory::entries( 'amazon', 101 + 3 * self::DAY );
+		// 3 日目の終わりまでは、1 日目に解けた停止も日数の内側。
+		$this->assertCount( 2, PauseHistory::entries( 'amazon', 3 * self::DAY - 1 ) );
+		// 4 日目に入ると捨てる。今の停止は残す。
+		$entries = PauseHistory::entries( 'amazon', 3 * self::DAY );
 		$this->assertCount( 1, $entries );
 		$this->assertSame( AccountPause::REASON_NOT_ELIGIBLE, $entries[0]['reason'] );
+	}
+
+	public function test_終わりを記録していない停止も_今の停止でなければ日数を過ぎたら捨てる(): void {
+		$this->setApiLogSettings( true, 1 );
+		AccountPause::recordRateLimited( 'amazon', 1000 );
+		$this->setApiLogSettings( false, 1 );
+		AccountPause::recordSuccess( 'amazon', 1500, 1500 );
+
+		$this->assertCount( 1, PauseHistory::entries( 'amazon', 1600 ) );
+		$this->assertSame( array(), PauseHistory::entries( 'amazon', self::DAY ) );
 	}
 
 	public function test_pruneは日数より古い履歴を保存から捨てる(): void {
@@ -152,7 +240,7 @@ final class PauseHistoryTest extends TestCase {
 		AccountPause::recordSuccess( 'amazon', 100, 100 );
 		$this->setApiLogSettings( true, 1 );
 
-		PauseHistory::prune( 'amazon', 100 + 2 * self::DAY );
+		PauseHistory::prune( 'amazon', 2 * self::DAY );
 
 		$this->assertSame( array(), $this->options[ PauseHistory::OPTION_PREFIX . 'amazon' ] );
 	}

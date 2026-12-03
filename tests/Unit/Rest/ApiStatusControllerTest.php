@@ -24,12 +24,14 @@ final class ApiStatusControllerTest extends TestCase {
 		parent::setUp();
 		WP_Mock::setUp();
 		$this->stubOptions();
+		$this->stubStoredAccounts();
 		WP_Mock::userFunction( '__' )->andReturnUsing( static fn( $text ) => $text );
 		WP_Mock::userFunction( 'wp_mail' )->andReturn( true );
 		WP_Mock::userFunction( 'wp_timezone_string' )->andReturn( 'Asia/Tokyo' );
 	}
 
 	public function tearDown(): void {
+		$this->tearDownStoredAccounts();
 		WP_Mock::tearDown();
 		Mockery::close();
 		parent::tearDown();
@@ -180,26 +182,52 @@ final class ApiStatusControllerTest extends TestCase {
 		$this->assertSame( 'ongoing', $amazon['pauses'][0]['status'] );
 	}
 
-	public function test_DELETEは登録済みaccountも含めて記録を消し_今の停止は残す(): void {
+	public function test_DELETEは登録から外れたaccountも含めて記録を消し_今の停止は残す(): void {
 		$now = time();
-		foreach ( array( 'amazon', 'dmm', 'rakuten' ) as $code ) {
+		foreach ( array( 'amazon', 'retired' ) as $code ) {
 			ApiUsage::record( $code, ApiUsage::KIND_CALLS, $now );
 			AccountPause::recordRateLimited( $code, $now );
 		}
-		$registry = new AccountRegistry();
-		$registry->register( new AmazonAccount() );
-		$registry->register( new DmmAccount() );
 
-		// 自動更新の対象は amazon だけ。dmm は登録済み、rakuten はどちらでもない。
-		$response = ( new ApiStatusController( array( 'amazon' ), $registry ) )->destroy( new WP_REST_Request() );
+		$response = $this->controller()->destroy( new WP_REST_Request() );
 
 		$this->assertSame( array( 'ok' => true ), $response->data );
-		foreach ( array( 'amazon', 'dmm' ) as $code ) {
+		foreach ( array( 'amazon', 'retired' ) as $code ) {
 			$this->assertArrayNotHasKey( ApiUsage::OPTION_PREFIX . $code, $this->options );
 			$this->assertArrayNotHasKey( PauseHistory::OPTION_PREFIX . $code, $this->options );
 			$this->assertArrayHasKey( AccountPause::OPTION_PREFIX . $code, $this->options );
 		}
-		$this->assertArrayHasKey( ApiUsage::OPTION_PREFIX . 'rakuten', $this->options );
+	}
+
+	/**
+	 * ongoing は今の停止（AccountPause の記録）と同じ停止にだけ付ける。
+	 */
+	public function test_今の停止と別の停止はongoingにしない(): void {
+		$now = time();
+		AccountPause::recordRateLimited( 'amazon', $now - 600 );
+		$this->setApiLogSettings( false, 7 );
+		AccountPause::recordSuccess( 'amazon', $now - 500, $now - 500 );
+		// 記録 OFF の間に始まった、同じ理由の別の停止。
+		AccountPause::recordRateLimited( 'amazon', $now - 100 );
+
+		$pauses = $this->controller()->show( new WP_REST_Request() )->data['accounts'][0]['pauses'];
+
+		$this->assertCount( 1, $pauses );
+		$this->assertSame( 'unknown', $pauses[0]['status'] );
+	}
+
+	public function test_応答のキーは決まったものだけ(): void {
+		AccountPause::recordRateLimited( 'amazon', time() - 60 );
+		ApiUsage::record( 'amazon', ApiUsage::KIND_CALLS, time() );
+
+		$data   = $this->controller()->show( new WP_REST_Request() )->data;
+		$amazon = $data['accounts'][0];
+
+		$this->assertSame( array( 'logging', 'timezone', 'generated_at', 'accounts' ), array_keys( $data ) );
+		$this->assertSame( array( 'code', 'label', 'usage', 'pauses', 'current_pause' ), array_keys( $amazon ) );
+		$this->assertSame( array( 'date', 'calls', 'rate_limited', 'not_eligible' ), array_keys( $amazon['usage'][0] ) );
+		$this->assertSame( array( 'reason', 'status', 'started', 'last_failed_at', 'failures', 'ended' ), array_keys( $amazon['pauses'][0] ) );
+		$this->assertSame( array( 'reason', 'since', 'until', 'updated', 'active' ), array_keys( $amazon['current_pause'] ) );
 	}
 
 	private function controller(): ApiStatusController {

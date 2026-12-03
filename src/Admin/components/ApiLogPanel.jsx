@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from '@wordpress/element';
+import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import { Button, Notice } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import { fetchApiStatus, deleteApiLog } from '../api/apiStatus';
@@ -7,12 +7,14 @@ import { fetchApiStatus, deleteApiLog } from '../api/apiStatus';
 const RECENT_PAUSES = 5;
 
 /**
- * ISO8601（UTC）をブラウザのローカル時刻で短く表示する。読めなければそのまま返す。
+ * ISO8601（UTC）を、サイトのタイムゾーン（REST の timezone）で短く表示する。
+ * タイムゾーンが分からない・使えないときはブラウザの時刻で出す。読めない値はそのまま返す。
  *
  * @param {string|null|undefined} iso
+ * @param {string|undefined}      timeZone サイトのタイムゾーン（例 Asia/Tokyo）。
  * @return {string} 表示用の時刻。
  */
-export function formatTime(iso) {
+export function formatTime(iso, timeZone) {
 	if (!iso) {
 		return '';
 	}
@@ -20,13 +22,21 @@ export function formatTime(iso) {
 	if (Number.isNaN(date.getTime())) {
 		return iso;
 	}
-	return date.toLocaleString('ja-JP', {
+	const options = {
 		year: 'numeric',
 		month: 'numeric',
 		day: 'numeric',
 		hour: '2-digit',
 		minute: '2-digit',
-	});
+	};
+	if (timeZone) {
+		try {
+			return date.toLocaleString(undefined, { ...options, timeZone });
+		} catch {
+			// WP の「UTC+9」のようなオフセット表記など、ブラウザが知らない名前はブラウザの時刻で出す。
+		}
+	}
+	return date.toLocaleString(undefined, options);
 }
 
 /**
@@ -45,23 +55,28 @@ export function pauseReasonText(reason) {
  * 停止の終わりの表示。
  *
  * @param {{status: string, ended: string|null}} pause
+ * @param {string|undefined}                     timeZone サイトのタイムゾーン。
  * @return {string} 表示用の文言。
  */
-export function pauseEndText(pause) {
+export function pauseEndText(pause, timeZone) {
 	switch (pause.status) {
 		case 'recovered':
-			return formatTime(pause.ended);
+			return formatTime(pause.ended, timeZone);
 		case 'ongoing':
 			return __('停止中', 'affilicard');
 		case 'superseded':
-			return __('別の理由の停止に切り替わった', 'affilicard');
+			return __(
+				'不明（終わりを記録しないまま次の停止が始まった）',
+				'affilicard'
+			);
 		default:
-			return __('不明（記録していない間に終わった）', 'affilicard');
+			return __('不明（終わりを記録していない）', 'affilicard');
 	}
 }
 
 /**
- * 記録のある account だけを返す（API の上限を持たない account は記録が付かない）。
+ * 記録（日次集計か停止の履歴）のある account だけを返す。API の上限を持たない account には
+ * 記録が付かない。今の停止は更新キューの account 行に出しているので、ここでは数えない。
  *
  * @param {Array<object>|undefined} accounts
  * @return {Array<object>} 記録のある account。
@@ -70,8 +85,7 @@ function accountsWithLog(accounts) {
 	return (accounts ?? []).filter(
 		(account) =>
 			(account.usage ?? []).length > 0 ||
-			(account.pauses ?? []).length > 0 ||
-			account.current_pause
+			(account.pauses ?? []).length > 0
 	);
 }
 
@@ -87,25 +101,31 @@ export function ApiLogPanel({ reloadKey = 0 }) {
 	const [busy, setBusy] = useState(false);
 	const [notice, setNotice] = useState(null);
 
-	const load = useCallback(
-		() =>
-			fetchApiStatus()
-				.then((data) => {
-					setStatus(data);
-					setLoadError(false);
-				})
-				.catch((error) => {
-					setLoadError(true);
-					throw error;
-				}),
-		[]
-	);
+	// 読み込みの世代。続けて読み直したとき、遅れて届いた古い応答で上書きしないため。
+	const generation = useRef(0);
+
+	/**
+	 * 読み直す。最新の読み込みの結果だけを反映する。失敗したら reject する（loadError は呼び出し側が決める）。
+	 */
+	const reload = useCallback(() => {
+		generation.current += 1;
+		const current = generation.current;
+		return fetchApiStatus().then((data) => {
+			if (current === generation.current) {
+				setStatus(data);
+				setLoadError(false);
+			}
+		});
+	}, []);
 
 	useEffect(() => {
-		load().catch(() => {
-			// 読めなかったことは loadError の Notice で出す。
+		const current = generation.current + 1;
+		reload().catch(() => {
+			if (current === generation.current) {
+				setLoadError(true);
+			}
 		});
-	}, [load, reloadKey]);
+	}, [reload, reloadKey]);
 
 	const onDelete = async () => {
 		// eslint-disable-next-line no-alert
@@ -131,7 +151,7 @@ export function ApiLogPanel({ reloadKey = 0 }) {
 			return;
 		}
 		try {
-			await load();
+			await reload();
 			setNotice({
 				type: 'success',
 				message: __('API の利用記録を消しました', 'affilicard'),
@@ -150,6 +170,9 @@ export function ApiLogPanel({ reloadKey = 0 }) {
 	};
 
 	const accounts = accountsWithLog(status?.accounts);
+	const timeZone = status?.timezone;
+	// 読めなかったときも消せるようにする（読み込み中だけ押せない）。
+	const canDelete = !busy && (status !== null || loadError);
 
 	return (
 		<div className="affilicard-queue-panel__section affilicard-api-log">
@@ -247,8 +270,15 @@ export function ApiLogPanel({ reloadKey = 0 }) {
 											<td>
 												{pauseReasonText(pause.reason)}
 											</td>
-											<td>{formatTime(pause.started)}</td>
-											<td>{pauseEndText(pause)}</td>
+											<td>
+												{formatTime(
+													pause.started,
+													timeZone
+												)}
+											</td>
+											<td>
+												{pauseEndText(pause, timeZone)}
+											</td>
 											<td>{pause.failures}</td>
 										</tr>
 									))}
@@ -261,7 +291,7 @@ export function ApiLogPanel({ reloadKey = 0 }) {
 			<Button
 				variant="secondary"
 				isDestructive
-				disabled={busy || status === null}
+				disabled={!canDelete}
 				onClick={onDelete}
 			>
 				{__('記録を消す', 'affilicard')}

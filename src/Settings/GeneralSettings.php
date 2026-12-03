@@ -99,14 +99,16 @@ final class GeneralSettings {
 	 * API の利用記録を残すか（既定 true）。
 	 *
 	 * API を呼ぶたびに読むので、get() を通さず保存値だけを見る（get() は商品タイプの一覧まで組み立てる）。
-	 * 保存時に sanitize() で bool にしてあるので、そのまま真偽で読める。
+	 * 長く動くワーカー（WP-CLI の Action Scheduler 実行など）では、設定の変更が届くのは
+	 * 次のプロセスからになることがある（option をリクエスト内でキャッシュしているため）。
 	 */
 	public static function isApiLogEnabled(): bool {
 		$stored = get_option( self::OPTION_KEY, array() );
 		if ( ! is_array( $stored ) || ! array_key_exists( 'api_log_enabled', $stored ) ) {
 			return (bool) self::DEFAULTS['api_log_enabled'];
 		}
-		return (bool) $stored['api_log_enabled'];
+		// wp-cli 等で文字列の "false" が入っても OFF と読む（get() と同じ正規化）。
+		return (bool) rest_sanitize_boolean( $stored['api_log_enabled'] );
 	}
 
 	/**
@@ -114,6 +116,22 @@ final class GeneralSettings {
 	 */
 	public static function apiLogRetentionDays(): int {
 		return self::retentionDaysFrom( get_option( self::OPTION_KEY, array() ) );
+	}
+
+	/**
+	 * 「API の利用記録を残す日数」として受け付ける値か（1〜365 の整数。数字だけの文字列も可）。
+	 *
+	 * @param mixed $value
+	 */
+	public static function isValidApiLogRetentionDays( $value ): bool {
+		if ( is_int( $value ) ) {
+			$days = $value;
+		} elseif ( is_string( $value ) && 1 === preg_match( '/^\d+$/', trim( $value ) ) ) {
+			$days = (int) trim( $value );
+		} else {
+			return false;
+		}
+		return $days >= self::API_LOG_RETENTION_MIN && $days <= self::API_LOG_RETENTION_MAX;
 	}
 
 	/**
@@ -181,6 +199,12 @@ final class GeneralSettings {
 	 */
 	public static function update( array $values ): array {
 		$current = self::get();
+
+		// 数でない「残す日数」は捨てて今の値を残す（既定値や最短の日数に倒すと、短くしたとみなされて
+		// 記録をその場で消してしまう）。範囲の外の数は sanitize() で 1〜365 に収める。
+		if ( array_key_exists( 'api_log_retention_days', $values ) && ! is_numeric( $values['api_log_retention_days'] ) ) {
+			unset( $values['api_log_retention_days'] );
+		}
 
 		$sanitized = self::sanitize( array_merge( $current, $values ) );
 

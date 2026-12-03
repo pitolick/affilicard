@@ -7,6 +7,7 @@ jest.mock('../../../src/Admin/api/apiStatus');
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import {
 	ApiLogPanel,
+	formatTime,
 	pauseEndText,
 	pauseReasonText,
 } from '../../../src/Admin/components/ApiLogPanel';
@@ -54,7 +55,14 @@ const status = {
 					ended: null,
 				}),
 			],
-			current_pause: null,
+			// ongoing の停止と同じ停止（サーバーは今の停止と同じ停止にだけ ongoing を付ける）。
+			current_pause: {
+				reason: 'not_eligible',
+				since: '2026-12-02T03:00:00+00:00',
+				until: '2026-12-02T09:00:00+00:00',
+				updated: '2026-12-02T03:00:00+00:00',
+				active: true,
+			},
 		},
 		{
 			code: 'rakuten',
@@ -175,6 +183,100 @@ describe('ApiLogPanel', () => {
 		).toBeInTheDocument();
 	});
 
+	test('今の停止だけが残っている account は記録なしとして扱う', async () => {
+		fetchApiStatus.mockResolvedValue({
+			...status,
+			accounts: [
+				{
+					...status.accounts[0],
+					usage: [],
+					pauses: [],
+				},
+			],
+		});
+		render(<ApiLogPanel />);
+
+		expect(
+			await screen.findByText('記録はまだありません。')
+		).toBeInTheDocument();
+		expect(screen.queryByText('Amazon')).not.toBeInTheDocument();
+	});
+
+	test('記録を消した後も今の停止が残る応答なら、記録なしと表示する', async () => {
+		jest.spyOn(window, 'confirm').mockReturnValue(true);
+		render(<ApiLogPanel />);
+		await screen.findByText('Amazon');
+		fetchApiStatus.mockResolvedValue({
+			...status,
+			accounts: status.accounts.map((account) => ({
+				...account,
+				usage: [],
+				pauses: [],
+			})),
+		});
+
+		fireEvent.click(screen.getByRole('button', { name: '記録を消す' }));
+
+		expect(
+			await screen.findByText('記録はまだありません。')
+		).toBeInTheDocument();
+	});
+
+	test('読めなかったときも記録を消せる', async () => {
+		jest.spyOn(window, 'confirm').mockReturnValue(true);
+		fetchApiStatus.mockRejectedValueOnce(new Error('500'));
+		render(<ApiLogPanel />);
+		await screen.findByText('API の利用記録を読めませんでした。');
+
+		fireEvent.click(screen.getByRole('button', { name: '記録を消す' }));
+
+		await waitFor(() => expect(deleteApiLog).toHaveBeenCalledTimes(1));
+		expect(
+			await screen.findByText('API の利用記録を消しました')
+		).toBeInTheDocument();
+		expect(
+			screen.queryByText('API の利用記録を読めませんでした。')
+		).not.toBeInTheDocument();
+	});
+
+	test('消した後の読み直しに失敗したら、通知は 1 つだけ出す', async () => {
+		jest.spyOn(window, 'confirm').mockReturnValue(true);
+		render(<ApiLogPanel />);
+		await screen.findByText('Amazon');
+		fetchApiStatus.mockRejectedValue(new Error('500'));
+
+		fireEvent.click(screen.getByRole('button', { name: '記録を消す' }));
+
+		expect(
+			await screen.findByText(/記録は消しましたが/)
+		).toBeInTheDocument();
+		expect(
+			screen.queryByText('API の利用記録を読めませんでした。')
+		).not.toBeInTheDocument();
+	});
+
+	test('続けて読み直したとき、遅れて届いた古い応答で上書きしない', async () => {
+		let resolveFirst;
+		fetchApiStatus.mockReset();
+		fetchApiStatus
+			.mockReturnValueOnce(
+				new Promise((resolve) => {
+					resolveFirst = resolve;
+				})
+			)
+			.mockResolvedValueOnce({ ...status, accounts: [] });
+		const { rerender } = render(<ApiLogPanel reloadKey={0} />);
+		rerender(<ApiLogPanel reloadKey={1} />);
+		expect(
+			await screen.findByText('記録はまだありません。')
+		).toBeInTheDocument();
+
+		resolveFirst(status);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(screen.queryByText('Amazon')).not.toBeInTheDocument();
+	});
+
 	test('reloadKey が変わったら読み直す', async () => {
 		const { rerender } = render(<ApiLogPanel reloadKey={0} />);
 		await waitFor(() => expect(fetchApiStatus).toHaveBeenCalledTimes(1));
@@ -191,11 +293,32 @@ describe('pauseReasonText / pauseEndText', () => {
 		expect(pauseReasonText('not_eligible')).toBe('利用条件 (403)');
 		expect(pauseEndText(pause({ status: 'ongoing' }))).toBe('停止中');
 		expect(pauseEndText(pause({ status: 'superseded' }))).toBe(
-			'別の理由の停止に切り替わった'
+			'不明（終わりを記録しないまま次の停止が始まった）'
 		);
 		expect(pauseEndText(pause({ status: 'unknown' }))).toBe(
-			'不明（記録していない間に終わった）'
+			'不明（終わりを記録していない）'
 		);
 		expect(pauseEndText(pause())).not.toBe('');
+	});
+});
+
+describe('formatTime', () => {
+	test('サイトのタイムゾーンで表示する', () => {
+		const iso = '2026-12-01T15:30:00+00:00';
+		expect(formatTime(iso, 'Asia/Tokyo')).not.toBe(
+			formatTime(iso, 'America/New_York')
+		);
+		expect(formatTime(iso, 'Asia/Tokyo')).toMatch(/0?0:30|12:30\s?AM/);
+	});
+
+	test('ブラウザが知らないタイムゾーン名や空なら、ブラウザの時刻で出す', () => {
+		const iso = '2026-12-01T15:30:00+00:00';
+		expect(formatTime(iso, 'UTC+9')).toBe(formatTime(iso));
+		expect(formatTime(iso, '')).toBe(formatTime(iso));
+	});
+
+	test('読めない値はそのまま返す', () => {
+		expect(formatTime('not-a-date', 'Asia/Tokyo')).toBe('not-a-date');
+		expect(formatTime(null)).toBe('');
 	});
 });

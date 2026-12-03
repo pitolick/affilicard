@@ -36,10 +36,10 @@
 | `Affilicard\Provider\Rakuten\RakutenProvider` | 楽天Kobo 電子書籍検索 API |
 | `Affilicard\Provider\Amazon\AmazonProvider` | Amazon Creators API（`getItems`・最大 10 ASIN/リクエスト。トークンは `AmazonCreatorsClient` が transient にキャッシュ）。Kindle と Prime Video の両方を取る（応答の種類で動画を見分け、¥0→「見放題」・有料は最安値＋`price_from`） |
 | `Affilicard\Provider\BatchFetchingProvider` | 複数商品を 1 リクエストで取れる Provider の任意インターフェース（`BatchRefreshHandler` がまとめ取得に使う） |
-| `Affilicard\Queue\AccountPause` | API の上限（429）・利用条件（403）で account の価格更新を止める期間の記録（`affilicard_account_pause_{account}`）。Provider が書き、キューのハンドラ・掃引が読んで呼び出しを止める。停止に入ったら管理者へメール（同じ理由では 24 時間に 1 回まで） |
+| `Affilicard\Queue\AccountPause` | API の上限（429）・利用条件（403）で account の価格更新を止める期間の記録（`affilicard_account_pause_{account}`）。Provider が書き、キューのハンドラ・掃引が読んで呼び出しを止める。停止に入ったら管理者へメール（同じ理由では 24 時間に 1 回まで）。停止の始まり・終わりを `PauseHistory` に渡す |
 | `Affilicard\Queue\ApiUsage` | account ごとの日別 API 呼び出し回数・429/403 回数（`affilicard_api_usage_{account}`）。設定「API の利用記録を残す」（`api_log_enabled`）が OFF なら数えない。残す日数は設定 `api_log_retention_days`（1〜365・既定 7） |
-| `Affilicard\Queue\PauseHistory` | `AccountPause` の停止の始まり・続き・終わりの履歴（`affilicard_pause_history_{account}`）。記録の ON/OFF・残す日数は `ApiUsage` と同じ設定。終わりを見ていない停止に時刻を付けない |
-| `Affilicard\Queue\ApiLog` | 利用記録（`ApiUsage` + `PauseHistory`）の一括操作。残す日数を短くして保存したらその場で切り詰め、「記録を消す」で消す（OFF にしても今ある記録は消さない） |
+| `Affilicard\Queue\PauseHistory` | `AccountPause` の停止の始まり・続き・終わりの履歴（`affilicard_pause_history_{account}`）。1 回の停止は (reason, since) で見分ける。記録の ON/OFF・残す日数は `ApiUsage` と同じ設定。終わりを見ていない停止に時刻を付けない |
+| `Affilicard\Queue\ApiLog` | 利用記録（`ApiUsage` + `PauseHistory`）の一括操作。残す日数を短くして保存したらその場で切り詰め、「記録を消す」で消す（OFF にしても今ある記録は消さない）。対象の account は option の前方一致で探す |
 | `Affilicard\Rest\RestController` | `affilicard/v1` 名前空間のルート集約 |
 | `Affilicard\Rest\ProductSchema` | Product CRUD の REST schema + sanitize |
 | `Affilicard\Rest\ProductsController` | `/products` CRUD + search |
@@ -125,6 +125,7 @@ affilicard/
 
 - Product CRUD は `edit_posts` (CPT `capability_type='post' + map_meta_cap=true`) で自分の投稿のみ判定
 - Settings / Platforms / Credentials は `manage_options`
+- `/api-status` の GET（API の利用記録・停止の履歴の読み取り）は `edit_posts`。`affilicard_api_status_capability` フィルタで primitive capability に変えられる。DELETE（記録を消す）は `manage_options`
 
 ### Hybrid extras 形式
 

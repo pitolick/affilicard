@@ -149,6 +149,8 @@ final class QueueControllerTest extends TestCase {
 		$this->assertSame( 0, $data['summary']['dmm']['complete'] );
 		$this->assertSame( 0, $data['depth'] );
 		$this->assertTrue( $data['paused'] );
+		// API の利用記録を数えているか（未設定なら既定の ON）。
+		$this->assertTrue( $data['api_log_enabled'] );
 		// cron 健全性の可視化（Task 12）: 最後に掃引が完走した時刻。
 		$this->assertSame( '2026-08-26T00:00:00+00:00', $data['last_sweep_completed_at'] );
 	}

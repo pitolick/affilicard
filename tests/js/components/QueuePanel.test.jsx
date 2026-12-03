@@ -395,7 +395,10 @@ describe('QueuePanel', () => {
 
 		fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
-		expect(confirm).toHaveBeenCalledTimes(1);
+		await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+		await waitFor(() =>
+			expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
+		);
 		expect(updateSettings).not.toHaveBeenCalled();
 
 		confirm.mockReturnValue(true);
@@ -405,6 +408,76 @@ describe('QueuePanel', () => {
 				expect.objectContaining({ api_log_retention_days: 7 })
 			)
 		);
+	});
+
+	test('保存されている日数が画面を開いた後に変わっていたら、その値と比べて確かめる', async () => {
+		const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+		render(<QueuePanel />);
+		const input = await screen.findByLabelText(/API の利用記録を残す日数/);
+		// 別の画面で 90 日に延ばされた。この画面で 60 日にすると短くなる。
+		fetchSettings.mockResolvedValue({
+			...baseSettings,
+			api_log_retention_days: 90,
+		});
+		fireEvent.change(input, { target: { value: '60' } });
+
+		fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+		await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+		expect(updateSettings).not.toHaveBeenCalled();
+	});
+
+	test('設定を読めなかった画面で保存しても、残す日数と記録の ON/OFF は送らない', async () => {
+		fetchSettings.mockRejectedValue(new Error('500'));
+		render(<QueuePanel />);
+		const save = await screen.findByRole('button', { name: '保存' });
+
+		fireEvent.click(save);
+
+		await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
+		const payload = updateSettings.mock.calls[0][0];
+		expect(payload).not.toHaveProperty('api_log_retention_days');
+		expect(payload).not.toHaveProperty('api_log_enabled');
+	});
+
+	test('記録をオフにして保存すると、account 行は回数の代わりにオフと出す', async () => {
+		fetchQueueStats.mockResolvedValue({
+			...baseStats,
+			summary: {
+				...baseStats.summary,
+				amazon: {
+					code: 'amazon',
+					label: 'Amazon',
+					pending: 0,
+					in_progress: 0,
+					failed: 0,
+					complete: 0,
+					api_usage_today: {
+						calls: 12,
+						rate_limited: 0,
+						not_eligible: 0,
+					},
+					api_pause: null,
+				},
+			},
+		});
+		updateSettings.mockResolvedValue({
+			...baseSettings,
+			api_log_enabled: false,
+		});
+		render(<QueuePanel />);
+		expect(
+			await screen.findByText('今日の API 呼び出し: 12')
+		).toBeInTheDocument();
+
+		fireEvent.click(screen.getByLabelText('API の利用記録を残す'));
+		fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+		expect(
+			await screen.findByText(
+				'API の利用記録はオフです（今日の呼び出し回数は数えていません）'
+			)
+		).toBeInTheDocument();
 	});
 
 	test.each(['', '0', '366', '1.5', 'abc'])(

@@ -170,7 +170,7 @@ final class AccountPause {
 			return;
 		}
 		delete_option( self::OPTION_PREFIX . $account );
-		PauseHistory::recovered( $account, $now ?? time() );
+		PauseHistory::recovered( $account, $record, $now ?? time() );
 	}
 
 	/**
@@ -202,7 +202,7 @@ final class AccountPause {
 			'updated' => $now,
 		);
 		update_option( self::OPTION_PREFIX . $account, $record, false );
-		PauseHistory::failed( $account, $record, null === $previous, $now );
+		PauseHistory::failed( $account, $record );
 		if ( null === $previous ) {
 			self::maybeNotify( $account, $record, $now );
 		}

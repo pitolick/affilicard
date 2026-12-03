@@ -22,6 +22,7 @@ final class ApiUsageTest extends TestCase {
 	}
 
 	public function tearDown(): void {
+		$this->tearDownStoredAccounts();
 		WP_Mock::tearDown();
 		Mockery::close();
 		parent::tearDown();
@@ -104,5 +105,22 @@ final class ApiUsageTest extends TestCase {
 
 		ApiUsage::delete( 'amazon' );
 		$this->assertArrayNotHasKey( ApiUsage::OPTION_PREFIX . 'amazon', $this->options );
+	}
+
+	/**
+	 * 夏時間の切り替わる日（25 時間の日）でも、今日を 1 日目に暦の日で数える。
+	 */
+	public function test_残す日数は夏時間の切り替わる日もずれない(): void {
+		$this->setSiteTimezone( 'America/New_York' );
+		$this->setApiLogSettings( true, 2 );
+		$day1 = ( new \DateTimeImmutable( '2026-10-31 12:00', wp_timezone() ) )->getTimestamp();
+		// 2026-11-01 は 25 時間の日。その 23:30 は 0 時から 24 時間以上たっている。
+		$now = ( new \DateTimeImmutable( '2026-11-01 23:30', wp_timezone() ) )->getTimestamp();
+
+		ApiUsage::record( 'amazon', ApiUsage::KIND_CALLS, $day1 );
+		ApiUsage::record( 'amazon', ApiUsage::KIND_CALLS, $now );
+
+		$this->assertSame( array( '2026-10-31', '2026-11-01' ), array_column( ApiUsage::days( 'amazon', $now ), 'date' ) );
+		$this->assertSame( '2026-10-31', ApiUsage::retentionCutoffDate( $now ) );
 	}
 }

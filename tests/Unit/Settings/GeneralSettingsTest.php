@@ -475,4 +475,32 @@ final class GeneralSettingsTest extends TestCase {
 		$this->assertFalse( GeneralSettings::isApiLogEnabled() );
 		$this->assertSame( 365, GeneralSettings::apiLogRetentionDays() );
 	}
+
+	public function test_数でない残す日数は捨てて今の値を残す(): void {
+		WP_Mock::userFunction( 'get_option' )
+			->with( GeneralSettings::OPTION_KEY, array() )
+			->andReturn( array( 'api_log_retention_days' => 365 ) );
+		WP_Mock::userFunction( 'update_option' )->andReturn( true );
+
+		foreach ( array( 'abc', '', null ) as $value ) {
+			$this->assertSame( 365, GeneralSettings::update( array( 'api_log_retention_days' => $value ) )['api_log_retention_days'] );
+		}
+	}
+
+	public function test_残す日数として受け付ける値(): void {
+		foreach ( array( 1, 365, '7', ' 30 ' ) as $valid ) {
+			$this->assertTrue( GeneralSettings::isValidApiLogRetentionDays( $valid ), (string) json_encode( $valid ) );
+		}
+		foreach ( array( 0, 366, -1, '1.5', '', 'abc', null, 7.0, true ) as $invalid ) {
+			$this->assertFalse( GeneralSettings::isValidApiLogRetentionDays( $invalid ), (string) json_encode( $invalid ) );
+		}
+	}
+
+	public function test_保存値の文字列falseは記録OFFと読む(): void {
+		WP_Mock::userFunction( 'get_option' )
+			->with( GeneralSettings::OPTION_KEY, array() )
+			->andReturn( array( 'api_log_enabled' => 'false' ) );
+
+		$this->assertFalse( GeneralSettings::isApiLogEnabled() );
+	}
 }

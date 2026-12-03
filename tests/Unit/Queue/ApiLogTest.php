@@ -3,8 +3,6 @@ declare(strict_types=1);
 
 namespace Affilicard\Tests\Unit\Queue;
 
-use Affilicard\Account\AccountInterface;
-use Affilicard\Account\AccountRegistry;
 use Affilicard\Queue\AccountPause;
 use Affilicard\Queue\ApiLog;
 use Affilicard\Queue\ApiUsage;
@@ -25,32 +23,47 @@ final class ApiLogTest extends TestCase {
 		parent::setUp();
 		WP_Mock::setUp();
 		$this->stubOptions();
+		$this->stubStoredAccounts();
 		WP_Mock::userFunction( '__' )->andReturnUsing( static fn( $text ) => $text );
 		WP_Mock::userFunction( 'wp_mail' )->andReturn( true );
 	}
 
 	public function tearDown(): void {
+		$this->tearDownStoredAccounts();
 		WP_Mock::tearDown();
 		Mockery::close();
 		parent::tearDown();
 	}
 
-	public function test_registerは設定の保存にフックする(): void {
+	public function test_registerは設定の最初の保存とその後の保存の両方にフックする(): void {
+		WP_Mock::expectActionAdded( 'add_option_' . GeneralSettings::OPTION_KEY, Mockery::type( 'Closure' ), 10, 2 );
 		WP_Mock::expectActionAdded( 'update_option_' . GeneralSettings::OPTION_KEY, Mockery::type( 'Closure' ), 10, 2 );
 
-		ApiLog::register( array( 'amazon' ) );
+		ApiLog::register();
 
 		$this->assertConditionsMet();
 	}
 
-	public function test_残す日数を短くしたら古い記録をその場で捨てる(): void {
-		$this->seed();
+	public function test_残す日数を短くしたら_登録から外れたaccountも含めて古い記録をその場で捨てる(): void {
+		$this->seed( 'amazon' );
+		$this->seed( 'retired' );
 		$this->setApiLogSettings( true, 1 );
 
-		ApiLog::onSettingsUpdated( array( 'amazon' ), array( 'api_log_retention_days' => 7 ), array( 'api_log_retention_days' => 1 ), 5 * self::DAY );
+		ApiLog::onSettingsUpdated( array( 'api_log_retention_days' => 7 ), array( 'api_log_retention_days' => 1 ), 5 * self::DAY );
+
+		foreach ( array( 'amazon', 'retired' ) as $account ) {
+			$this->assertSame( array( '1970-01-06' ), array_keys( $this->options[ ApiUsage::OPTION_PREFIX . $account ] ) );
+			$this->assertSame( array(), $this->options[ PauseHistory::OPTION_PREFIX . $account ] );
+		}
+	}
+
+	public function test_初めての保存で既定より短くしても古い記録を捨てる(): void {
+		$this->seed( 'amazon' );
+		$this->setApiLogSettings( true, 1 );
+
+		ApiLog::onSettingsUpdated( null, array( 'api_log_retention_days' => 1 ), 5 * self::DAY );
 
 		$this->assertSame( array( '1970-01-06' ), array_keys( $this->options[ ApiUsage::OPTION_PREFIX . 'amazon' ] ) );
-		$this->assertSame( array(), $this->options[ PauseHistory::OPTION_PREFIX . 'amazon' ] );
 	}
 
 	/**
@@ -60,12 +73,11 @@ final class ApiLogTest extends TestCase {
 	 * @param mixed $newValue
 	 */
 	public function test_残す日数を短くしていなければ何もしない( $oldValue, $newValue ): void {
-		$this->seed();
-		$before = $this->options;
+		$this->seed( 'amazon' );
 		$this->setApiLogSettings( true, 1 );
-		$before[ GeneralSettings::OPTION_KEY ] = $this->options[ GeneralSettings::OPTION_KEY ];
+		$before = $this->options;
 
-		ApiLog::onSettingsUpdated( array( 'amazon' ), $oldValue, $newValue, 5 * self::DAY );
+		ApiLog::onSettingsUpdated( $oldValue, $newValue, 5 * self::DAY );
 
 		$this->assertSame( $before, $this->options );
 	}
@@ -77,41 +89,40 @@ final class ApiLogTest extends TestCase {
 		return array(
 			'同じ'        => array( array( 'api_log_retention_days' => 7 ), array( 'api_log_retention_days' => 7 ) ),
 			'延ばした'      => array( array( 'api_log_retention_days' => 7 ), array( 'api_log_retention_days' => 30 ) ),
-			'未保存から既定値'  => array( false, array( 'api_log_retention_days' => 7 ) ),
+			'未保存から既定値'  => array( null, array( 'api_log_retention_days' => 7 ) ),
 			'別の項目だけ変えた' => array( array( 'cron_enabled' => true ), array( 'cron_enabled' => false ) ),
 		);
 	}
 
-	public function test_accountCodesは自動更新の対象と登録済みのaccountを重複なく返す(): void {
-		$registry = new AccountRegistry();
-		foreach ( array( 'amazon', 'legacy' ) as $code ) {
-			$account = Mockery::mock( AccountInterface::class );
-			$account->shouldReceive( 'code' )->andReturn( $code );
-			$registry->register( $account );
-		}
+	public function test_deleteAllは登録から外れたaccountも含めて記録を消し_今の停止は残す(): void {
+		$this->seed( 'amazon' );
+		$this->seed( 'retired' );
 
-		$this->assertSame( array( 'amazon', 'dmm', 'legacy' ), ApiLog::accountCodes( array( 'amazon', 'dmm' ), $registry ) );
+		ApiLog::deleteAll();
+
+		foreach ( array( 'amazon', 'retired' ) as $account ) {
+			$this->assertArrayNotHasKey( ApiUsage::OPTION_PREFIX . $account, $this->options );
+			$this->assertArrayNotHasKey( PauseHistory::OPTION_PREFIX . $account, $this->options );
+			$this->assertArrayHasKey( AccountPause::OPTION_PREFIX . $account, $this->options, '今の停止（価格更新を止める記録）は消さない' );
+		}
 	}
 
-	public function test_deleteは日次集計と停止の履歴を消す(): void {
-		$this->seed();
+	public function test_storedAccountsは記録を保存しているaccountを重複なく返す(): void {
+		$this->seed( 'amazon' );
+		$this->options[ PauseHistory::OPTION_PREFIX . 'history-only' ] = array();
 
-		ApiLog::delete( array( 'amazon', 'dmm' ) );
-
-		$this->assertArrayNotHasKey( ApiUsage::OPTION_PREFIX . 'amazon', $this->options );
-		$this->assertArrayNotHasKey( PauseHistory::OPTION_PREFIX . 'amazon', $this->options );
-		$this->assertArrayHasKey( AccountPause::OPTION_PREFIX . 'amazon', $this->options, '今の停止（価格更新を止める記録）は消さない' );
+		$this->assertSame( array( 'amazon', 'history-only' ), ApiLog::storedAccounts() );
 	}
 
 	/**
 	 * 1 日目と 6 日目の日次集計、1 日目に終わった停止の履歴、今の停止の記録を置く。
 	 */
-	private function seed(): void {
-		ApiUsage::record( 'amazon', ApiUsage::KIND_CALLS, 0 );
-		ApiUsage::record( 'amazon', ApiUsage::KIND_CALLS, 5 * self::DAY );
-		AccountPause::recordRateLimited( 'amazon', 0 );
-		AccountPause::recordSuccess( 'amazon', 10, 10 );
-		$this->options[ AccountPause::OPTION_PREFIX . 'amazon' ] = array(
+	private function seed( string $account ): void {
+		ApiUsage::record( $account, ApiUsage::KIND_CALLS, 0 );
+		ApiUsage::record( $account, ApiUsage::KIND_CALLS, 5 * self::DAY );
+		AccountPause::recordRateLimited( $account, 0 );
+		AccountPause::recordSuccess( $account, 10, 10 );
+		$this->options[ AccountPause::OPTION_PREFIX . $account ] = array(
 			'until'   => 5 * self::DAY + 60,
 			'reason'  => AccountPause::REASON_RATE_LIMITED,
 			'since'   => 5 * self::DAY,
@@ -119,5 +130,6 @@ final class ApiLogTest extends TestCase {
 			'updated' => 5 * self::DAY,
 		);
 		$this->cachedOptions                                     = array();
+		$this->notoptions                                        = array();
 	}
 }

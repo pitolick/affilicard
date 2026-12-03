@@ -48,7 +48,10 @@ function wpEval(code) {
 }
 
 /**
- * 今日・2 日前・5 日前の日次集計と、6 日前に解けた停止・今続いている停止を置く。設定は既定に戻す。
+ * 今日・1 日前・5 日前の日次集計と、5 日前に解けた停止・今続いている停止を置く。設定は既定に戻す。
+ *
+ * 日付は、テストの途中で 0 時をまたいでも期待値が変わらない位置に置く（既定の 7 日でも 3 日に縮めても、
+ * 残る・消えるが 1 日ずれても入れ替わらない）。
  */
 function seedLog() {
 	wpEval(
@@ -59,11 +62,11 @@ function seedLog() {
 			"update_option( 'affilicard_general', $general, false );",
 			"update_option( 'affilicard_api_usage_amazon', array(",
 			"  wp_date( 'Y-m-d', $now ) => array( 'calls' => 101, 'rate_limited' => 2, 'not_eligible' => 0 ),",
-			"  wp_date( 'Y-m-d', $now - 2 * $day ) => array( 'calls' => 202, 'rate_limited' => 0, 'not_eligible' => 0 ),",
+			"  wp_date( 'Y-m-d', $now - 1 * $day ) => array( 'calls' => 202, 'rate_limited' => 0, 'not_eligible' => 0 ),",
 			"  wp_date( 'Y-m-d', $now - 5 * $day ) => array( 'calls' => 505, 'rate_limited' => 0, 'not_eligible' => 3 ),",
 			'), false );',
 			"update_option( 'affilicard_pause_history_amazon', array(",
-			"  array( 'reason' => 'not_eligible', 'started' => $now - 6 * $day - 3600, 'last_failed_at' => $now - 6 * $day - 600, 'failures' => 4, 'ended' => $now - 6 * $day, 'end' => 'recovered' ),",
+			"  array( 'reason' => 'not_eligible', 'started' => $now - 5 * $day - 3600, 'last_failed_at' => $now - 5 * $day - 600, 'failures' => 4, 'ended' => $now - 5 * $day, 'end' => 'recovered' ),",
 			"  array( 'reason' => 'rate_limited', 'started' => $now - 120, 'last_failed_at' => $now - 60, 'failures' => 2, 'ended' => null, 'end' => null ),",
 			'), false );',
 			"update_option( 'affilicard_account_pause_amazon', array( 'until' => $now + 3600, 'reason' => 'rate_limited', 'since' => $now - 120, 'streak' => 2, 'updated' => $now - 60 ), false );",
@@ -188,8 +191,20 @@ test.describe('API の利用記録', () => {
 				reason: 'rate_limited',
 				active: true,
 			});
-			// 認証情報は含めない。
-			expect(JSON.stringify(body)).not.toMatch(/secret|credential/i);
+			// 決まったキーだけを返す（認証情報や価格を含めない）。
+			expect(Object.keys(body)).toEqual([
+				'logging',
+				'timezone',
+				'generated_at',
+				'accounts',
+			]);
+			expect(Object.keys(amazon)).toEqual([
+				'code',
+				'label',
+				'usage',
+				'pauses',
+				'current_pause',
+			]);
 
 			// 投稿者は記録を消せない。
 			const del = await api.delete('/wp-json/affilicard/v1/api-status', {
