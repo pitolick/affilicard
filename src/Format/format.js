@@ -19,7 +19,8 @@ import {
 import { RichTextToolbarButton } from '@wordpress/block-editor';
 import { Popover } from '@wordpress/components';
 import { ProductPicker } from './ProductPicker';
-import { linkAttributes } from './linkAttributes';
+import { getProduct } from '../Admin/api/products';
+import { resolveLinkAttributes } from './linkAttributes';
 
 export const FORMAT_NAME = 'affilicard/link';
 
@@ -66,11 +67,16 @@ function Edit({ isActive, value, onChange, contentRef }) {
 					onClose={() => setOpen(false)}
 				>
 					<ProductPicker
-						onSelect={(product) => {
+						onSelect={async (product) => {
+							// 検索結果は購入リンクを持たないので、取り直して予備の URL を決める
+							const attributes = await resolveLinkAttributes(
+								product,
+								getProduct
+							);
 							onChange(
 								applyFormat(value, {
 									type: FORMAT_NAME,
-									attributes: linkAttributes(product),
+									attributes,
 								})
 							);
 							setOpen(false);

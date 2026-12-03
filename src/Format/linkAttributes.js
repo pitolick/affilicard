@@ -48,3 +48,25 @@ export function linkAttributes(product) {
 	}
 	return attributes;
 }
+
+/**
+ * 検索結果の商品から attributes を作る。
+ *
+ * 商品の検索（GET /products?search=）は軽い形で購入リンクを含まないため、商品を 1 件取り直して
+ * 予備の URL を決める。取り直せなかったときは商品 ID だけで付ける（表示は ID だけで差し替わる）。
+ *
+ * @param {Object}   item         検索結果の商品（id を持つ）
+ * @param {Function} fetchProduct ID から商品（REST の形）を返す関数
+ * @return {Promise<Object>} attributes
+ */
+export async function resolveLinkAttributes(item, fetchProduct) {
+	try {
+		const product = await fetchProduct(item.id);
+		if (product && product.id) {
+			return linkAttributes(product);
+		}
+	} catch {
+		// 取り直せなくても、商品 ID だけで付ける
+	}
+	return linkAttributes(item);
+}

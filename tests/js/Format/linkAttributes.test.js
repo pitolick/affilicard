@@ -1,6 +1,7 @@
 import {
 	fallbackUrl,
 	linkAttributes,
+	resolveLinkAttributes,
 } from '../../../src/Format/linkAttributes';
 
 describe('fallbackUrl', () => {
@@ -58,5 +59,25 @@ describe('linkAttributes', () => {
 		expect(linkAttributes({ id: 12, listings: [] })).toEqual({
 			productId: '12',
 		});
+	});
+});
+
+describe('resolveLinkAttributes', () => {
+	it('検索結果は購入リンクを持たないので、商品を取り直して予備の URL を付ける', async () => {
+		const fetchProduct = jest.fn().mockResolvedValue({
+			id: 7,
+			listings: [{ offers: [{ affiliate_url: 'https://aff.example/7' }] }],
+		});
+		await expect(
+			resolveLinkAttributes({ id: 7, title: 'A' }, fetchProduct)
+		).resolves.toEqual({ productId: '7', url: 'https://aff.example/7' });
+		expect(fetchProduct).toHaveBeenCalledWith(7);
+	});
+
+	it('取り直せなければ商品 ID だけで付ける', async () => {
+		const fetchProduct = jest.fn().mockRejectedValue(new Error('x'));
+		await expect(
+			resolveLinkAttributes({ id: 8 }, fetchProduct)
+		).resolves.toEqual({ productId: '8' });
 	});
 });
