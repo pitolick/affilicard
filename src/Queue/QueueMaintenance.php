@@ -15,6 +15,7 @@ use Affilicard\Provider\ProviderRegistry;
 use Affilicard\Repository\ProductRepositoryInterface;
 use Affilicard\Settings\GeneralSettings;
 use Affilicard\Stocktake\StocktakePolicy;
+use Affilicard\Util\OptionCache;
 use Affilicard\Util\ScalarField;
 
 /**
@@ -136,6 +137,11 @@ final class QueueMaintenance {
 	 *         または既存 pending との重複）されていれば true（完走）。false は継続あり。
 	 */
 	public function sweep( int $maxProducts = 200 ): bool {
+		if ( null !== $this->freshness ) {
+			// 鮮度の集計（FreshnessTally::begin が読み直す）と同じ時点のカーソルを読む。長く動くワーカーが
+			// 古いカーソルを読むと、集計の続きの位置と食い違ってその周回を記録しなくなる。
+			OptionCache::forget( SweepCursor::OPTION_KEY );
+		}
 		$after = $this->cursor->get();
 		$this->freshness?->begin( $after );
 

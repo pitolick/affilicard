@@ -2152,4 +2152,33 @@ final class QueueMaintenanceTest extends TestCase {
 		$this->assertNull( $this->freshnessRow( 'rakuten' ) );
 		$this->assertIsInt( $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_at'] );
 	}
+
+	public function test_sweep_鮮度を数えるときは別のワーカーが進めたカーソルを読み直す(): void {
+		// 別のワーカーがカーソルと集計を 10 まで進めた。このリクエストのキャッシュには古いカーソル（5）が残っている。
+		$this->stubFreshnessStore( array( self::rakutenPlatform() ) );
+		$this->options[ SweepCursor::OPTION_KEY ]       = 10;
+		$this->cachedOptions[ SweepCursor::OPTION_KEY ] = 5;
+		$this->options[ FreshnessTally::OPTION_KEY ]    = array(
+			'counted_through' => 10,
+			'accounts'        => array(
+				'rakuten' => array(
+					'offers'    => 1,
+					'stale'     => 1,
+					'unfetched' => 0,
+				),
+			),
+			'last_pass_at'    => null,
+			'next_cursor'     => 10,
+			'partial'         => false,
+		);
+		$this->stubQueueDepth( 0 );
+		WP_Mock::userFunction( 'get_posts' )->andReturn( array( 11 ) );
+		WP_Mock::userFunction( 'as_schedule_single_action' )->andReturn( 1 );
+
+		$result = ( new QueueMaintenance( $this->staleProductsRepo( array( 11 ) ), new Enqueuer(), $this->registry(), new SweepCursor(), freshness: new FreshnessTally() ) )->sweep();
+
+		$this->assertTrue( $result );
+		// 古いカーソルを読むと集計の続きの位置と食い違い、この周回を記録しなくなる。
+		$this->assertSame( 2, $this->freshnessRow( 'rakuten' )['stale_max'] );
+	}
 }

@@ -11,7 +11,7 @@
  *
  * 掃引は Action Scheduler を通さずに呼ぶので、AS の unique 制御は効かない。web 側のランナーが同時に
  * 掃引を走らせると周回が 2 つ記録されうるが、どちらの周回もこの商品を数えるので確かめる内容は変わらない。
- * 掃引が積んだバッチ（ほかの spec が残した商品のぶんも含む）は、後片付けで取り消す。
+ * 掃引が積んだバッチ（ほかの spec が残した商品のぶんも含む）と掃引の続きは、後片付けで取り消す。
  */
 
 'use strict';
@@ -107,6 +107,7 @@ test.describe('価格の鮮度の記録', () => {
 				"delete_option( 'affilicard_sweep_cursor' );",
 				"delete_option( 'affilicard_account_pause_amazon' );",
 				"as_unschedule_all_actions( 'affilicard_refresh_batch' );",
+				"as_unschedule_all_actions( 'affilicard_sweep' );",
 			].join(' ')
 		);
 	});
@@ -150,11 +151,13 @@ test.describe('価格の鮮度の記録', () => {
 		productId = product.id;
 
 		// 実際の掃引ハンドラを走らせる（Plugin が配線した FreshnessTally を通す）。1 回で周回が終わらない
-		// （公開中の商品が多い）ときに備え、カーソルが消える（周回が終わる）まで呼ぶ。
+		// （公開中の商品が多い）ときに備え、周回が終わった時刻が入るまで呼ぶ（キューの一時停止や上限で
+		// 掃引しなかった回を「終わった」と取り違えないよう、カーソルではなく完了の時刻で見る）。
 		const sweepUntilComplete = [
+			"delete_option( 'affilicard_last_sweep_completed_at' );",
 			'for ( $i = 0; $i < 20; $i++ ) {',
 			"do_action( 'affilicard_sweep' );",
-			"if ( false === get_option( 'affilicard_sweep_cursor', false ) ) { echo 'complete'; break; }",
+			"if ( false !== get_option( 'affilicard_last_sweep_completed_at', false ) ) { echo 'complete'; break; }",
 			'}',
 		].join(' ');
 		expect(wpEval(sweepUntilComplete)).toContain('complete');
@@ -169,12 +172,15 @@ test.describe('価格の鮮度の記録', () => {
 			'passes',
 			'offers_max',
 			'stale_max',
+			'unfetched_max',
 			'max_gap_seconds',
 			'last_pass_at',
 		]);
 		expect(today.passes).toBeGreaterThanOrEqual(1);
 		expect(today.offers_max).toBeGreaterThanOrEqual(2);
 		expect(today.stale_max).toBeGreaterThanOrEqual(1);
+		// ほかの spec が残した、一度も取得していない購入リンクも数えに入りうるので、数の形だけ確かめる。
+		expect(Number.isInteger(today.unfetched_max)).toBe(true);
 		expect(today.last_pass_at).toMatch(
 			/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/
 		);
