@@ -120,11 +120,17 @@ test('エディタ：文字を選んで「affilicard リンク」から商品を
 		})
 		.click();
 
-	const serialized = await page.evaluate(() =>
-		window.wp.data.select('core/editor').getEditedPostContent()
-	);
-	const link = (serialized.match(/<a [^>]*>作品名を選ぶ<\/a>/) || [])[0];
-	expect(link).toBeDefined();
+	// 商品を取り直してから書式を付けるので、付くまで待つ
+	let link;
+	await expect
+		.poll(async () => {
+			const serialized = await page.evaluate(() =>
+				window.wp.data.select('core/editor').getEditedPostContent()
+			);
+			link = (serialized.match(/<a [^>]*>作品名を選ぶ<\/a>/) || [])[0];
+			return link;
+		})
+		.toBeDefined();
 	expect(link).toContain('class="affilicard-link"');
 	expect(link).toContain(
 		`data-affilicard-product-id="${seed.availableProductId}"`
