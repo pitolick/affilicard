@@ -114,6 +114,9 @@ final class Plugin {
 		// Gutenberg Block 登録（フロント/エディタ両方で init 時に必要）
 		Block::register_hook();
 
+		// 本文のテキストリンク（affilicard リンク）を表示のときに差し替える。書式のエディタ用 JS もここで読む（#228）
+		\Affilicard\Content\TextLink::register_hook();
+
 		// 管理画面
 		if ( is_admin() ) {
 			ProductMetaBox::register();

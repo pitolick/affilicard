@@ -225,9 +225,26 @@ $pub_date_sort_unset_id = $repo->save(
 	)
 );
 
+// 本文のテキストリンク（書式「affilicard リンク」。#228）。保存される形のまま段落に入れる。
+$text_link = static function ( int $id, string $text ): string {
+	return '<a class="affilicard-link" data-affilicard-product-id="' . $id . '" href="https://example.com/fallback">' . $text . '</a>';
+};
+$text_link_post = (int) wp_insert_post(
+	array(
+		'post_type'    => 'post',
+		'post_status'  => 'publish',
+		'post_title'   => 'E2E テキストリンク投稿',
+		'post_content' => '<!-- wp:paragraph --><p>在庫あり：' . $text_link( (int) $available_id, 'リンクA' )
+			. '／在庫切れ：' . $text_link( (int) $out_id, 'リンクB' )
+			. '／下書き商品：' . $text_link( (int) $draft_id, 'リンクC' )
+			. '</p><!-- /wp:paragraph -->',
+	)
+);
+
 echo 'SEED_JSON:' . wp_json_encode(
 	array(
 		'availablePostId'    => $available_post,
+		'textLinkPostId'     => $text_link_post,
 		'outOfStockPostId'   => $out_post,
 		'availableProductId' => $available_id,
 		'futurePostId'       => $future_post,

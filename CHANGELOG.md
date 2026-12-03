@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **本文のテキストリンク（書式「affilicard リンク」）を足した。** 段落などで文字を選び、ツールバーの「▼」（その他）→「affilicard リンク」から商品を選ぶと、`<a class="affilicard-link" data-affilicard-product-id="123" href="(予備の URL)">` の形で保存する（#228）
+  - 表示のときに、商品カードと同じ並び・同じ判定で「今出せる」ストアを選び、その URL に差し替える。商品の URL やストアの並びを変えても、記事を直さずに全部のリンクが追従する
+  - 計測用の属性（`data-affilicard-platform` / `-product-id` / `-product-slug` / `-product-title` / `-variant`）はカードと同じものを付けるので、GTM の既存のトリガーでそのまま数えられる。`rel="nofollow sponsored noopener"`・`target="_blank"` も付ける
+  - 商品が無い・公開されていない・取扱終了・出せる URL が無いときは、リンクを外して文字だけを出す
+  - 設定 → 一般に「テキストリンクで優先するストア」（既定は指定なし＝カードの並び順で最初に出せるストア）と「優先するストアで出せないときは、カードの並び順で次のストアにする」（既定 ON）を足した
+  - リンクごとに `data-affilicard-prefer`（優先するストア）と `data-affilicard-fallback="order"`（出せないときは並び順で次へ）を書けば、サイトの設定より優先する。エディタからこの 2 つを選ぶ UI は今後足す
+
 ## [4.7.0] - 2026-12-03
 
 ### Added

@@ -52,7 +52,7 @@ function TextControl( {
 	);
 }
 
-function ToggleControl( { label, checked, onChange, help } ) {
+function ToggleControl( { label, checked, onChange, help, disabled } ) {
 	// help は TextControl / SelectControl と同様、label の外側の兄弟要素として描画する
 	// （getByLabelText の accessible name に混ざらないようにするため）。
 	return React.createElement(
@@ -65,6 +65,7 @@ function ToggleControl( { label, checked, onChange, help } ) {
 			React.createElement( 'input', {
 				type: 'checkbox',
 				checked: Boolean( checked ),
+				disabled: Boolean( disabled ),
 				onChange: ( e ) => onChange( e.target.checked ),
 			} )
 		),
