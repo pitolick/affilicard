@@ -93,7 +93,9 @@ final class ApiStatusControllerTest extends TestCase {
 		AccountPause::recordSuccess( 'amazon', $now - 3600, $now - 3500 );
 		AccountPause::recordNotEligible( 'amazon', $now - 100 );
 
-		$data = $this->controller()->show( new WP_REST_Request() )->data;
+		$before = time();
+		$data   = $this->controller()->show( new WP_REST_Request() )->data;
+		$after  = time();
 
 		$this->assertSame(
 			array(
@@ -103,7 +105,11 @@ final class ApiStatusControllerTest extends TestCase {
 			$data['logging']
 		);
 		$this->assertSame( 'Asia/Tokyo', $data['timezone'] );
-		$this->assertSame( gmdate( 'c', $now ), $data['generated_at'] );
+		// show() の中の time() と秒がずれても通るよう、呼び出しの前後の範囲で確かめる。
+		$this->assertMatchesRegularExpression( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/', $data['generated_at'] );
+		$generatedAt = strtotime( $data['generated_at'] );
+		$this->assertGreaterThanOrEqual( $before, $generatedAt );
+		$this->assertLessThanOrEqual( $after, $generatedAt );
 		$this->assertSame( array( 'amazon', 'dmm' ), array_column( $data['accounts'], 'code' ) );
 
 		$amazon = $data['accounts'][0];
