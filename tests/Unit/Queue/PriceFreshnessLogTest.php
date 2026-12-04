@@ -117,6 +117,19 @@ final class PriceFreshnessLogTest extends TestCase {
 		$this->assertSame( $base + self::HOUR + 60, $passes[0]['ended_at'] );
 	}
 
+	public function test_終わった時刻が前後して届いた周回を記録し直しても_末尾でなくても置き換える(): void {
+		PriceFreshnessLog::recordPass( 'amazon', self::counts( 1, 0 ), 7200, 3600, null );
+		PriceFreshnessLog::recordPass( 'amazon', self::counts( 1, 0 ), 18000, 14400, null );
+		PriceFreshnessLog::recordPass( 'amazon', self::counts( 1, 0 ), 10800, 9000, null );
+		// 9000 に始まった周回をもう一度記録した。並べ替えた後は末尾ではない。
+		PriceFreshnessLog::recordPass( 'amazon', self::counts( 1, 1 ), 10860, 9000, null );
+
+		$passes = PriceFreshnessLog::passes( 'amazon', 18000 );
+		$this->assertSame( array( 3600, 9000, 14400 ), array_column( $passes, 'started_at' ) );
+		$this->assertSame( 10860, $passes[1]['ended_at'] );
+		$this->assertSame( 1, $passes[1]['stale'] );
+	}
+
 	public function test_崩れた数は_未取得は購入リンク以下_鮮度切れは未取得を除いた購入リンク以下にそろえる(): void {
 		$base = 10 * self::DAY;
 		PriceFreshnessLog::recordPass( 'amazon', self::counts( 5, 9, 2 ), $base, $base, null );

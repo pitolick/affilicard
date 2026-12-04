@@ -165,13 +165,14 @@ final class PriceFreshnessLog {
 	private static function appendPass( string $account, int $startedAt, int $endedAt, array $counts ): void {
 		// 別のプロセスで「記録を消す」を押した後に、消す前の記録を書き戻さない。
 		OptionCache::forget( self::PASSES_OPTION_PREFIX . $account );
-		$passes = self::loadPasses( $account );
-		$last   = end( $passes );
-		if ( false !== $last && $last[0] === $startedAt ) {
-			// 同じ周回をもう一度記録した（記録した後、集計を保存する前にプロセスが止まり、次の呼び出しが同じ周回を
-			// 終えた）。後の方で置き換える。
-			array_pop( $passes );
-		}
+		// 同じ周回をもう一度記録した（記録した後、集計を保存する前にプロセスが止まり、次の呼び出しが同じ周回を
+		// 終えた）ときは、後の方で置き換える。終わった時刻が前後して届くと末尾とは限らないので、全体から外す。
+		$passes   = array_values(
+			array_filter(
+				self::loadPasses( $account ),
+				static fn( array $pass ): bool => $pass[0] !== $startedAt
+			)
+		);
 		$passes[] = array( $startedAt, max( $startedAt, $endedAt ), $counts['offers'], $counts['stale'], $counts['unfetched'] );
 		// 終わった時刻の順に並べる（同じ時刻なら足した順のまま）。
 		usort(

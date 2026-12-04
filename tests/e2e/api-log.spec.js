@@ -203,6 +203,7 @@ test.describe('API の利用記録', () => {
 				'label',
 				'usage',
 				'freshness',
+				'freshness_passes',
 				'pauses',
 				'current_pause',
 			]);
