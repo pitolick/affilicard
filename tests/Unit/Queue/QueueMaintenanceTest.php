@@ -2017,9 +2017,11 @@ final class QueueMaintenanceTest extends TestCase {
 		$this->assertSame( 6, $row['offers_max'] );
 		$this->assertSame( 4, $row['stale_max'] );
 		$this->assertSame( 1, $row['unfetched_max'] );
-		// 割合は、未取得（13）を除いた購入リンク（10・11・12・17・18）のうちの鮮度切れ（11・12・17・18）。
-		$this->assertSame( 4, $row['worst_stale'] );
-		$this->assertSame( 5, $row['worst_offers'] );
+		// 周回ごとの記録にも、この周回の数（未取得は 13 だけ。鮮度切れは 11・12・17・18）と始まり・終わりを残す。
+		$pass = PriceFreshnessLog::passes( 'rakuten', time() )[0];
+		$this->assertSame( array( 6, 4, 1 ), array( $pass['offers'], $pass['stale'], $pass['unfetched'] ) );
+		$this->assertLessThanOrEqual( $pass['ended_at'], $pass['started_at'] );
+		$this->assertEqualsWithDelta( time(), $pass['ended_at'], 5 );
 		$this->assertEqualsWithDelta( 3 * 3600, $row['max_gap_seconds'], 5 );
 		$this->assertSame( 0, $this->options[ FreshnessTally::OPTION_KEY ]['counted_through'] );
 	}

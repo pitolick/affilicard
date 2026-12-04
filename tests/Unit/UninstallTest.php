@@ -256,7 +256,7 @@ final class UninstallTest extends TestCase {
 
 		Uninstall::run();
 
-		$this->assertCount( 7, $captured, 'credentials 2 種と、API 停止・通知時刻・日次集計・停止の履歴・鮮度の記録の DELETE がそれぞれ 1 回ずつ実行されること' );
+		$this->assertCount( 8, $captured, 'credentials 2 種と、API 停止・通知時刻・日次集計・停止の履歴・鮮度の記録（日ごと・周回ごと）の DELETE がそれぞれ 1 回ずつ実行されること' );
 		$this->assertStringContainsString( 'DELETE FROM wp_options', $captured[0] );
 		$this->assertStringContainsString( 'affilicard', $captured[0] );
 		$this->assertStringContainsString( 'provider', $captured[0] );
@@ -274,7 +274,7 @@ final class UninstallTest extends TestCase {
 
 		Uninstall::run();
 
-		$this->assertCount( 7, $captured, 'credentials 2 種と、API 停止・通知時刻・日次集計・停止の履歴・鮮度の記録の DELETE がそれぞれ 1 回ずつ実行されること' );
+		$this->assertCount( 8, $captured, 'credentials 2 種と、API 停止・通知時刻・日次集計・停止の履歴・鮮度の記録（日ごと・周回ごと）の DELETE がそれぞれ 1 回ずつ実行されること' );
 		$this->assertStringContainsString( 'DELETE FROM wp_options', $captured[1] );
 		$this->assertStringContainsString( 'affilicard', $captured[1] );
 		$this->assertStringContainsString( 'account', $captured[1] );
@@ -383,8 +383,8 @@ final class UninstallTest extends TestCase {
 		Uninstall::run();
 
 		$likes = array_slice( $captured, 2 );
-		$this->assertCount( 5, $likes );
-		foreach ( array( 'affilicard_account_pause_', 'affilicard_pause_notified_', 'affilicard_api_usage_', 'affilicard_pause_history_', \Affilicard\Queue\PriceFreshnessLog::OPTION_PREFIX ) as $i => $prefix ) {
+		$this->assertCount( 6, $likes );
+		foreach ( array( 'affilicard_account_pause_', 'affilicard_pause_notified_', 'affilicard_api_usage_', 'affilicard_pause_history_', \Affilicard\Queue\PriceFreshnessLog::OPTION_PREFIX, \Affilicard\Queue\PriceFreshnessLog::PASSES_OPTION_PREFIX ) as $i => $prefix ) {
 			// esc_like で `_` をエスケープしたうえで、末尾にだけ % を付ける。
 			$this->assertStringContainsString( 'LIKE ' . addcslashes( $prefix, '_' ) . '%', $likes[ $i ] );
 		}

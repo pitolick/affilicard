@@ -125,7 +125,14 @@ final class FreshnessTallyTest extends TestCase {
 		$day = PriceFreshnessLog::days( 'amazon', 25 * self::HOUR + 600 )[1];
 		// 終わりどうし（22 時 → 翌 1 時 10 分）の 3 時間 10 分ではなく、1 周目の始まりからの 25 時間 10 分。
 		$this->assertSame( 25 * self::HOUR + 600, $day['max_gap_seconds'] );
-		$this->assertSame( 25 * self::HOUR, $day['last_pass_started_at'] );
+		// 周回ごとの記録には、それぞれの周回の始まりと終わりを残す。
+		$this->assertSame(
+			array( array( 0, 22 * self::HOUR ), array( 25 * self::HOUR, 25 * self::HOUR + 600 ) ),
+			array_map(
+				static fn( array $pass ): array => array( $pass['started_at'], $pass['ended_at'] ),
+				PriceFreshnessLog::passes( 'amazon', 25 * self::HOUR + 600 )
+			)
+		);
 	}
 
 	public function test_カーソルが0に戻ったら周回の始まりの時刻も作り直す(): void {
@@ -140,7 +147,7 @@ final class FreshnessTallyTest extends TestCase {
 		$tally->addProduct( 3, self::counts( 'amazon', 1, 0 ) );
 		$tally->finish( true, 2 * self::HOUR, 0 );
 
-		$this->assertSame( 2 * self::HOUR, PriceFreshnessLog::days( 'amazon', 2 * self::HOUR )[0]['last_pass_started_at'] );
+		$this->assertSame( 2 * self::HOUR, PriceFreshnessLog::passes( 'amazon', 2 * self::HOUR )[0]['started_at'] );
 		$this->assertSame( array( 'amazon' => 2 * self::HOUR ), $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_start_by_account'] );
 	}
 

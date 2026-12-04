@@ -385,7 +385,8 @@ final class QueueMaintenance {
 		}
 
 		$completed = ! $capped && null === $firstUnconfirmedId && count( $ids ) < $maxProducts;
-		$this->freshness?->finish( $completed, $now, $lastSeen );
+		// 周回の終わりの時刻は、この呼び出しで商品を読み終えた後に取る（読む前の $now だと、読んだ時刻より早く出る）。
+		$this->freshness?->finish( $completed, time(), $lastSeen );
 		if ( $completed ) {
 			$this->cursor->clear();
 			update_option( self::OPTION_LAST_COMPLETED, gmdate( 'c' ), false );
