@@ -7,15 +7,20 @@ use Affilicard\Settings\GeneralSettings;
 use Affilicard\Util\OptionCache;
 
 /**
- * 掃引の 1 周ぶんの「自動更新の購入リンクの数・そのうち鮮度切れの数・一度も取得していない数」を
+ * 掃引の 1 周ぶんの「自動更新の購入リンクの数・そのうち鮮度切れの数・未取得（まだ価格を確かめても取得を試してもいない）の数」を
  * account ごとに数え、周回が終わったら PriceFreshnessLog に書く。
  *
  * 掃引はカーソル方式で何回かに分けて走る（QueueMaintenance::sweep）ので、途中の集計を option に
  * 持ち越す。カーソルを巻き戻して同じ商品をもう一度読んだときに二重に数えないよう、数え終えた最後の
  * post_id（`counted_through`）も残す（掃引は post_id の昇順に読む）。カーソルが 0（周回の始まり）なら
- * 集計を空にして数え直す。account ごとに、その account を前に記録した周回が終わった時刻（`last_pass_by_account`）を、
- * 周回と周回の間隔を記録するために残す（account ごとに持つのは、ある account を数えなかった周回〈プラットフォームを
- * 無効にした間など〉をはさんだときに、その account の間隔を短く見せないため）。
+ * 集計を空にして数え直し、周回が始まった時刻（`pass_started_at`）を残す。
+ *
+ * 周回と周回の間隔は、その account を前に記録した周回が**始まった**時刻（`last_pass_start_by_account`）から、
+ * 今の周回が終わった時刻までで測る。周回の中のどの購入リンクも、前の周回の始まりより後に読まれ、今の周回の
+ * 終わりより前に読まれるので、続けて 2 回読んだ間の時間はこれを超えない（終わりどうしで測ると、キューが詰まって
+ * 周回が長引いたときに、周回の初めに読んだ購入リンクを見ていない時間より短く出る）。account ごとに持つのは、
+ * ある account を数えなかった周回（プラットフォームを無効にした間など）をはさんだときに、その account の間隔を
+ * 短く見せないため。
  *
  * 次に読み始める位置（`next_cursor`）も残し、掃引のカーソルと食い違ったら（周回の途中でこのクラスを
  * 入れた更新・古い版へ戻して上げ直した・「記録を消す」で集計を消した等）、その周回は先頭から数えていないので
@@ -25,10 +30,14 @@ use Affilicard\Util\OptionCache;
  * ON/OFF は呼び出しの始まりと周回の終わりに保存先から読み直す（別のリクエストで変えた設定を見落とさない）。
  * 1 回の呼び出しの途中で OFF にしてその呼び出しの間に ON に戻したときは見分けない。
  *
- * 前の周回の時刻（`last_pass_by_account`）は記録した周回のものだけを残す。記録しなかった周回をはさむと、次に記録する
- * 周回の間隔はその周回をまたいで長く出る（先頭から数えていない周回では、前の周回が分からないので null）。
- * 前の版は account に関わらず前の周回の時刻を 1 つだけ（`last_pass_at`）残していた。どの account を数えた周回か
- * 分からないので使わない（この版に上げて最初に記録する周回は、前の周回が分からないとする）。
+ * 前の周回の始まりの時刻（`last_pass_start_by_account`）は記録した周回のものだけを残す。記録しなかった周回をはさむと、
+ * 次に記録する周回の間隔はその周回をまたいで長く出る（先頭から数えていない周回では、前の周回が分からないので null）。
+ * 前の版は account に関わらず前の周回の終わりの時刻を 1 つだけ（`last_pass_at`）残し、周回の始まりの時刻を
+ * 残していなかった。どちらも使わない（この版に上げて最初に記録する周回は、前の周回が分からないとする。
+ * 前の版が始めた周回は始まりの時刻が分からないので記録しない）。
+ *
+ * 周回の途中でプラットフォームを有効・無効に切り替えたときは見分けない（その周回は、その account の購入リンクを
+ * 一部だけ数えて記録する）。
  *
  * 書くのは掃引だけ（一度に 1 つしか動かない）。option に保存する（autoload しない）。
  */
@@ -37,7 +46,7 @@ final class FreshnessTally {
 	public const OPTION_KEY = 'affilicard_freshness_tally';
 
 	/**
-	 * @var array{counted_through: int, accounts: array<string, array{offers: int, stale: int, unfetched: int}>, last_pass_by_account: array<string, int>, next_cursor: int|null, partial: bool}
+	 * @var array{counted_through: int, accounts: array<string, array{offers: int, stale: int, unfetched: int}>, pass_started_at: int|null, last_pass_start_by_account: array<string, int>, next_cursor: int|null, partial: bool}
 	 */
 	private array $state;
 
@@ -46,16 +55,18 @@ final class FreshnessTally {
 	}
 
 	/**
-	 * 掃引の 1 回の呼び出しの始まり。$cursorAfter は今回読み始める位置（0 なら周回の始まり）。
+	 * 掃引の 1 回の呼び出しの始まり。$cursorAfter は今回読み始める位置（0 なら周回の始まり）、$now は今の時刻。
 	 */
-	public function begin( int $cursorAfter ): void {
+	public function begin( int $cursorAfter, int $now ): void {
 		// 別のワーカーが書いた集計を読み直す（掃引のカーソルと同じ時点の値にそろえる）。
 		OptionCache::forget( self::OPTION_KEY );
 		$this->state = self::load();
 		if ( $cursorAfter <= 0 ) {
-			$this->state = self::emptyState( $this->state['last_pass_by_account'] );
-		} elseif ( $this->state['next_cursor'] !== $cursorAfter ) {
-			// 前回の続きではない（先頭から数えていない）。この周回は記録しない。
+			$this->state                    = self::emptyState( $this->state['last_pass_start_by_account'] );
+			$this->state['pass_started_at'] = $now;
+		} elseif ( $this->state['next_cursor'] !== $cursorAfter || null === $this->state['pass_started_at'] ) {
+			// 前回の続きではない（先頭から数えていない）か、周回が始まった時刻が分からない（前の版が始めた周回）。
+			// この周回は記録しない。
 			$this->state            = self::emptyState( array() );
 			$this->state['partial'] = true;
 		}
@@ -91,18 +102,19 @@ final class FreshnessTally {
 	 */
 	public function finish( bool $completed, int $now, int $nextCursor ): void {
 		if ( $completed ) {
-			$recorded = ! $this->state['partial'] && self::isLogEnabled();
-			$lastPass = $this->state['last_pass_by_account'];
+			$startedAt = $this->state['pass_started_at'];
+			$recorded  = ! $this->state['partial'] && null !== $startedAt && self::isLogEnabled();
+			$lastStart = $this->state['last_pass_start_by_account'];
 			if ( $recorded ) {
 				foreach ( $this->state['accounts'] as $account => $counts ) {
 					$account = (string) $account;
-					PriceFreshnessLog::recordPass( $account, $counts, $now, $lastPass[ $account ] ?? null );
-					$lastPass[ $account ] = $now;
+					PriceFreshnessLog::recordPass( $account, $counts, $now, $startedAt, $lastStart[ $account ] ?? null );
+					$lastStart[ $account ] = $startedAt;
 				}
 			}
 			// 間隔は「その account を前に記録した周回」から測る。記録しなかった周回・その account を数えなかった周回の
 			// 時刻を使うと、読む側に見えない周回をはさんだ間隔が短く見える（OFF の期間をまたいでも表示期限より短く出てしまう）。
-			$this->state = self::emptyState( $lastPass );
+			$this->state = self::emptyState( $lastStart );
 		} else {
 			$this->state['next_cursor'] = $nextCursor;
 		}
@@ -119,7 +131,7 @@ final class FreshnessTally {
 	}
 
 	/**
-	 * @return array{counted_through: int, accounts: array<string, array{offers: int, stale: int, unfetched: int}>, last_pass_by_account: array<string, int>, next_cursor: int|null, partial: bool}
+	 * @return array{counted_through: int, accounts: array<string, array{offers: int, stale: int, unfetched: int}>, pass_started_at: int|null, last_pass_start_by_account: array<string, int>, next_cursor: int|null, partial: bool}
 	 */
 	private static function load(): array {
 		$raw = get_option( self::OPTION_KEY, array() );
@@ -127,13 +139,16 @@ final class FreshnessTally {
 			return self::emptyState( array() );
 		}
 		// 前の版の account 共通の時刻（`last_pass_at`）は読まない（クラスの説明）。
-		$lastPass = array();
-		foreach ( is_array( $raw['last_pass_by_account'] ?? null ) ? $raw['last_pass_by_account'] : array() as $account => $at ) {
-			if ( is_string( $account ) && '' !== $account && is_numeric( $at ) && (int) $at > 0 ) {
-				$lastPass[ $account ] = (int) $at;
+		$lastStart = array();
+		foreach ( is_array( $raw['last_pass_start_by_account'] ?? null ) ? $raw['last_pass_start_by_account'] : array() as $account => $at ) {
+			if ( is_string( $account ) && '' !== $account && is_numeric( $at ) && (int) $at >= 0 ) {
+				$lastStart[ $account ] = (int) $at;
 			}
 		}
-		$state = self::emptyState( $lastPass );
+		$state = self::emptyState( $lastStart );
+
+		$startedAt                = $raw['pass_started_at'] ?? null;
+		$state['pass_started_at'] = is_numeric( $startedAt ) && (int) $startedAt >= 0 ? (int) $startedAt : null;
 
 		$state['counted_through'] = max( 0, (int) ( $raw['counted_through'] ?? 0 ) );
 		$nextCursor               = $raw['next_cursor'] ?? null;
@@ -164,16 +179,17 @@ final class FreshnessTally {
 	}
 
 	/**
-	 * @param array<string, int> $lastPassByAccount
-	 * @return array{counted_through: int, accounts: array<string, array{offers: int, stale: int, unfetched: int}>, last_pass_by_account: array<string, int>, next_cursor: int|null, partial: bool}
+	 * @param array<string, int> $lastPassStartByAccount
+	 * @return array{counted_through: int, accounts: array<string, array{offers: int, stale: int, unfetched: int}>, pass_started_at: int|null, last_pass_start_by_account: array<string, int>, next_cursor: int|null, partial: bool}
 	 */
-	private static function emptyState( array $lastPassByAccount ): array {
+	private static function emptyState( array $lastPassStartByAccount ): array {
 		return array(
-			'counted_through'      => 0,
-			'accounts'             => array(),
-			'last_pass_by_account' => $lastPassByAccount,
-			'next_cursor'          => null,
-			'partial'              => false,
+			'counted_through'            => 0,
+			'accounts'                   => array(),
+			'pass_started_at'            => null,
+			'last_pass_start_by_account' => $lastPassStartByAccount,
+			'next_cursor'                => null,
+			'partial'                    => false,
 		);
 	}
 }

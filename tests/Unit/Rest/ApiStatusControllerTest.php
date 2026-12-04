@@ -100,6 +100,7 @@ final class ApiStatusControllerTest extends TestCase {
 				'unfetched' => 1,
 			),
 			$now - 60,
+			$now - 60,
 			$now - 60 - 10800
 		);
 		AccountPause::recordRateLimited( 'amazon', $now - 7200 );
@@ -143,15 +144,16 @@ final class ApiStatusControllerTest extends TestCase {
 		$this->assertSame(
 			array(
 				array(
-					'date'            => wp_date( 'Y-m-d', $now - 60 ),
-					'passes'          => 1,
-					'offers_max'      => 12,
-					'stale_max'       => 2,
-					'unfetched_max'   => 1,
-					'worst_stale'     => 2,
-					'worst_attempted' => 11,
-					'max_gap_seconds' => 10800,
-					'last_pass_at'    => gmdate( 'c', $now - 60 ),
+					'date'                 => wp_date( 'Y-m-d', $now - 60 ),
+					'passes'               => 1,
+					'offers_max'           => 12,
+					'stale_max'            => 2,
+					'unfetched_max'        => 1,
+					'worst_stale'          => 2,
+					'worst_offers'         => 11,
+					'max_gap_seconds'      => 10800,
+					'last_pass_started_at' => gmdate( 'c', $now - 60 ),
+					'last_pass_at'         => gmdate( 'c', $now - 60 ),
 				),
 			),
 			$amazon['freshness']
@@ -279,6 +281,7 @@ final class ApiStatusControllerTest extends TestCase {
 				'unfetched' => 0,
 			),
 			time(),
+			time(),
 			null
 		);
 
@@ -288,7 +291,7 @@ final class ApiStatusControllerTest extends TestCase {
 		$this->assertSame( array( 'logging', 'timezone', 'generated_at', 'accounts' ), array_keys( $data ) );
 		$this->assertSame( array( 'code', 'label', 'usage', 'freshness', 'pauses', 'current_pause' ), array_keys( $amazon ) );
 		$this->assertSame( array( 'date', 'calls', 'rate_limited', 'not_eligible', 'succeeded', 'failed' ), array_keys( $amazon['usage'][0] ) );
-		$this->assertSame( array( 'date', 'passes', 'offers_max', 'stale_max', 'unfetched_max', 'worst_stale', 'worst_attempted', 'max_gap_seconds', 'last_pass_at' ), array_keys( $amazon['freshness'][0] ) );
+		$this->assertSame( array( 'date', 'passes', 'offers_max', 'stale_max', 'unfetched_max', 'worst_stale', 'worst_offers', 'max_gap_seconds', 'last_pass_started_at', 'last_pass_at' ), array_keys( $amazon['freshness'][0] ) );
 		$this->assertSame( array( 'reason', 'status', 'started', 'last_failed_at', 'failures', 'ended' ), array_keys( $amazon['pauses'][0] ) );
 		$this->assertSame( array( 'reason', 'since', 'until', 'updated', 'active' ), array_keys( $amazon['current_pause'] ) );
 	}

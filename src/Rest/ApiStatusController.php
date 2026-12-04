@@ -81,7 +81,13 @@ final class ApiStatusController {
 				'label'         => null !== $definition ? $definition->label() : $code,
 				'usage'         => ApiUsage::days( $code, $now ),
 				'freshness'     => array_map(
-					static fn( array $day ): array => array_merge( $day, array( 'last_pass_at' => self::iso( $day['last_pass_at'] ) ) ),
+					static fn( array $day ): array => array_merge(
+						$day,
+						array(
+							'last_pass_started_at' => null === $day['last_pass_started_at'] ? null : self::iso( $day['last_pass_started_at'] ),
+							'last_pass_at'         => self::iso( $day['last_pass_at'] ),
+						)
+					),
 					PriceFreshnessLog::days( $code, $now )
 				),
 				'pauses'        => array_map(

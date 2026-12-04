@@ -174,18 +174,22 @@ test.describe('価格の鮮度の記録', () => {
 			'stale_max',
 			'unfetched_max',
 			'worst_stale',
-			'worst_attempted',
+			'worst_offers',
 			'max_gap_seconds',
+			'last_pass_started_at',
 			'last_pass_at',
 		]);
 		expect(today.passes).toBeGreaterThanOrEqual(1);
 		expect(today.offers_max).toBeGreaterThanOrEqual(2);
 		expect(today.stale_max).toBeGreaterThanOrEqual(1);
-		// 鮮度切れのある周回があれば、割合が最も高い周回の鮮度切れも 1 以上（取得を試した数はそれ以上）。
+		// 鮮度切れのある周回があれば、割合が最も高い周回の鮮度切れも 1 以上（未取得を除いた購入リンクの数はそれ以上）。
 		expect(today.worst_stale).toBeGreaterThanOrEqual(1);
-		expect(today.worst_attempted).toBeGreaterThanOrEqual(today.worst_stale);
+		expect(today.worst_offers).toBeGreaterThanOrEqual(today.worst_stale);
 		// ほかの spec が残した、一度も取得していない購入リンクも数えに入りうるので、数の形だけ確かめる。
 		expect(Number.isInteger(today.unfetched_max)).toBe(true);
+		expect(today.last_pass_started_at).toMatch(
+			/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/
+		);
 		expect(today.last_pass_at).toMatch(
 			/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/
 		);

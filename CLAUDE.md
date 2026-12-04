@@ -39,8 +39,8 @@
 | `Affilicard\Queue\AccountPause` | API の上限（429）・利用条件（403）で account の価格更新を止める期間の記録（`affilicard_account_pause_{account}`）。Provider が書き、キューのハンドラ・掃引が読んで呼び出しを止める。停止に入ったら管理者へメール（同じ理由では 24 時間に 1 回まで）。停止の始まり・終わりを `PauseHistory` に渡す |
 | `Affilicard\Queue\ApiUsage` | account ごとの日別 API 呼び出し回数・429/403・成功（`succeeded`）・そのほかの失敗（`failed`）の回数（`affilicard_api_usage_{account}`）。設定「API の利用記録を残す」（`api_log_enabled`）が OFF なら数えない。残す日数は設定 `api_log_retention_days`（1〜365・既定 7） |
 | `Affilicard\Queue\PauseHistory` | `AccountPause` の停止の始まり・続き・終わりの履歴（`affilicard_pause_history_{account}`）。1 回の停止は (reason, since) で見分ける。記録の ON/OFF・残す日数は `ApiUsage` と同じ設定。終わりを見ていない停止に時刻を付けない |
-| `Affilicard\Queue\PriceFreshnessLog` | account ごとの「価格を出せない購入リンク」の日次記録（`affilicard_price_freshness_{account}`）。掃引の 1 周ごとに、自動更新の購入リンクの数・そのうち鮮度切れの数・一度も取得していない数（恒久失敗・自動取得の対象外・無効なプラットフォームは除く）・鮮度切れの割合（取得を試した購入リンクが分母）が最も高い周回の数・周回の間隔（account ごとに、その account を前に記録した周回から）を残す。記録の ON/OFF・残す日数は `ApiUsage` と同じ設定 |
-| `Affilicard\Queue\FreshnessTally` | 掃引（カーソル方式で分割実行）の途中の集計を持ち越し（`affilicard_freshness_tally`）、周回が終わったら `PriceFreshnessLog` に書く。巻き戻しで同じ商品を二重に数えない。前の周回の時刻は account ごとに持つ。先頭から数えていない周回（続きの位置がカーソルと食い違う）と、記録が OFF の間に数えた周回は記録しない |
+| `Affilicard\Queue\PriceFreshnessLog` | account ごとの「価格を出せない購入リンク」の日次記録（`affilicard_price_freshness_{account}`）。掃引の 1 周ごとに、自動更新の購入リンクの数・そのうち鮮度切れの数・一度も取得していない数（恒久失敗・自動取得の対象外・無効なプラットフォームは除く）・鮮度切れの割合（未取得を除いた購入リンクが分母）が最も高い周回の数・周回の間隔（account ごとに、その account を前に記録した周回の始まりから）・最後の周回の始まりの時刻を残す。記録の ON/OFF・残す日数は `ApiUsage` と同じ設定 |
+| `Affilicard\Queue\FreshnessTally` | 掃引（カーソル方式で分割実行）の途中の集計を持ち越し（`affilicard_freshness_tally`）、周回が終わったら `PriceFreshnessLog` に書く。巻き戻しで同じ商品を二重に数えない。周回の始まりの時刻と、account ごとの前の周回の始まりの時刻を持つ。先頭から数えていない周回（続きの位置がカーソルと食い違う）と、記録が OFF の間に数えた周回は記録しない |
 | `Affilicard\Queue\ApiLog` | 利用記録（`ApiUsage` + `PauseHistory` + `PriceFreshnessLog`）の一括操作。残す日数を短くして保存したらその場で切り詰め、「記録を消す」で消す（OFF にしても今ある記録は消さない）。対象の account は option の前方一致で探す |
 | `Affilicard\Rest\RestController` | `affilicard/v1` 名前空間のルート集約 |
 | `Affilicard\Rest\ProductSchema` | Product CRUD の REST schema + sanitize |

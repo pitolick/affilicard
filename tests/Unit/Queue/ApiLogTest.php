@@ -114,7 +114,7 @@ final class ApiLogTest extends TestCase {
 	public function test_deleteAllは掃引の途中の集計も消し_消す前の件数を次の周回の記録に戻さない(): void {
 		// 周回の途中（続きは 5 から）で「記録を消す」を押した。
 		$tally = new FreshnessTally();
-		$tally->begin( 0 );
+		$tally->begin( 0, 0 );
 		$tally->addProduct(
 			5,
 			array(
@@ -132,7 +132,7 @@ final class ApiLogTest extends TestCase {
 
 		// 続きを読んで周回を終えても、消す前の件数は書かない（先頭から数えていないので記録しない）。
 		$tally = new FreshnessTally();
-		$tally->begin( 5 );
+		$tally->begin( 5, self::DAY );
 		$tally->finish( true, self::DAY, 0 );
 		$this->assertSame( array(), PriceFreshnessLog::days( 'amazon', self::DAY ) );
 	}
@@ -156,8 +156,8 @@ final class ApiLogTest extends TestCase {
 			'stale'     => 0,
 			'unfetched' => 0,
 		);
-		PriceFreshnessLog::recordPass( $account, $counts, 0, null );
-		PriceFreshnessLog::recordPass( $account, $counts, 5 * self::DAY, 0 );
+		PriceFreshnessLog::recordPass( $account, $counts, 0, 0, null );
+		PriceFreshnessLog::recordPass( $account, $counts, 5 * self::DAY, 5 * self::DAY, 0 );
 		AccountPause::recordRateLimited( $account, 0 );
 		AccountPause::recordSuccess( $account, 10, 10 );
 		$this->options[ AccountPause::OPTION_PREFIX . $account ] = array(
