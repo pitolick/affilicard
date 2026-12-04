@@ -1983,6 +1983,13 @@ final class QueueMaintenanceTest extends TestCase {
 						'last_verified_at' => gmdate( 'c', $now - 30 * 3600 ),
 					)
 				),
+				// 確かめた時刻が読めない値の購入リンクは、価格を出せないので鮮度切れ（未取得ではない）。
+				18 => self::rakutenListing(
+					array(
+						'last_fetched_at'  => '',
+						'last_verified_at' => 'not-a-date',
+					)
+				),
 				// 恒久失敗（ストアから消えた）・自動取得の対象外（設定の問題）は数えない。
 				14 => self::rakutenListing(
 					array(
@@ -2007,12 +2014,12 @@ final class QueueMaintenanceTest extends TestCase {
 		$row = $this->freshnessRow( 'rakuten' );
 		$this->assertNotNull( $row );
 		$this->assertSame( 1, $row['passes'] );
-		$this->assertSame( 5, $row['offers_max'] );
-		$this->assertSame( 3, $row['stale_max'] );
+		$this->assertSame( 6, $row['offers_max'] );
+		$this->assertSame( 4, $row['stale_max'] );
 		$this->assertSame( 1, $row['unfetched_max'] );
-		// 割合は、未取得（13）を除いた購入リンク（10・11・12・17）のうちの鮮度切れ（11・12・17）。
-		$this->assertSame( 3, $row['worst_stale'] );
-		$this->assertSame( 4, $row['worst_offers'] );
+		// 割合は、未取得（13）を除いた購入リンク（10・11・12・17・18）のうちの鮮度切れ（11・12・17・18）。
+		$this->assertSame( 4, $row['worst_stale'] );
+		$this->assertSame( 5, $row['worst_offers'] );
 		$this->assertEqualsWithDelta( 3 * 3600, $row['max_gap_seconds'], 5 );
 		$this->assertSame( 0, $this->options[ FreshnessTally::OPTION_KEY ]['counted_through'] );
 	}

@@ -270,6 +270,28 @@ final class ApiStatusControllerTest extends TestCase {
 		$this->assertSame( 'ongoing', $pauses[0]['status'] );
 	}
 
+	public function test_最後の周回の始まりの時刻が無い前の版の行はnullのまま返す(): void {
+		$now = time();
+		// 前の版が書いた行（周回の始まりの時刻・割合の数が無い）。
+		$this->options[ PriceFreshnessLog::OPTION_PREFIX . 'amazon' ] = array(
+			wp_date( 'Y-m-d', $now ) => array(
+				'passes'          => 1,
+				'offers_max'      => 3,
+				'stale_max'       => 1,
+				'unfetched_max'   => 0,
+				'max_gap_seconds' => 10800,
+				'last_pass_at'    => $now - 60,
+			),
+		);
+		$this->cachedOptions = array();
+
+		$freshness = $this->controller()->show( new WP_REST_Request() )->data['accounts'][0]['freshness'];
+
+		$this->assertNull( $freshness[0]['last_pass_started_at'] );
+		$this->assertNull( $freshness[0]['worst_stale'] );
+		$this->assertSame( gmdate( 'c', $now - 60 ), $freshness[0]['last_pass_at'] );
+	}
+
 	public function test_応答のキーは決まったものだけ(): void {
 		AccountPause::recordRateLimited( 'amazon', time() - 60 );
 		ApiUsage::record( 'amazon', ApiUsage::KIND_CALLS, time() );

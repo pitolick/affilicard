@@ -128,6 +128,22 @@ final class FreshnessTallyTest extends TestCase {
 		$this->assertSame( 25 * self::HOUR, $day['last_pass_started_at'] );
 	}
 
+	public function test_カーソルが0に戻ったら周回の始まりの時刻も作り直す(): void {
+		$tally = new FreshnessTally();
+		$tally->begin( 0, self::HOUR );
+		$tally->addProduct( 3, self::counts( 'amazon', 1, 0 ) );
+		$tally->finish( false, self::HOUR, 3 );
+
+		// 巻き戻しでカーソルが 0 に戻り、2 時から先頭を読み直した。
+		$tally = new FreshnessTally();
+		$tally->begin( 0, 2 * self::HOUR );
+		$tally->addProduct( 3, self::counts( 'amazon', 1, 0 ) );
+		$tally->finish( true, 2 * self::HOUR, 0 );
+
+		$this->assertSame( 2 * self::HOUR, PriceFreshnessLog::days( 'amazon', 2 * self::HOUR )[0]['last_pass_started_at'] );
+		$this->assertSame( array( 'amazon' => 2 * self::HOUR ), $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_start_by_account'] );
+	}
+
 	public function test_前の版が始めた周回は始まりの時刻が分からないので記録しない(): void {
 		// 前の版が周回の途中まで数えた集計（周回が始まった時刻を持たない）。
 		$this->options[ FreshnessTally::OPTION_KEY ] = array(
