@@ -1974,8 +1974,22 @@ final class QueueMaintenanceTest extends TestCase {
 				11 => self::rakutenListing( array( 'last_verified_at' => gmdate( 'c', $now - 30 * 3600 ) ) ),
 				// 取得を試したのに一度も確かめられていない購入リンクも鮮度切れ。
 				12 => self::rakutenListing( array() ),
-				// 一度も取得を試していない（公開した直後など）購入リンクは、鮮度切れと分けて数える。
+				// まだ一度も価格を確かめておらず取得も試していない（公開した直後など）購入リンクは、鮮度切れと分けて数える。
 				13 => self::rakutenListing( array( 'last_fetched_at' => '' ) ),
+				// 外から価格と確かめた時刻を書いて登録した購入リンク（取得の時刻は空）も、期限を過ぎたら鮮度切れ。
+				17 => self::rakutenListing(
+					array(
+						'last_fetched_at'  => '',
+						'last_verified_at' => gmdate( 'c', $now - 30 * 3600 ),
+					)
+				),
+				// 確かめた時刻が読めない値の購入リンクは、価格を出せないので鮮度切れ（未取得ではない）。
+				18 => self::rakutenListing(
+					array(
+						'last_fetched_at'  => '',
+						'last_verified_at' => 'not-a-date',
+					)
+				),
 				// 恒久失敗（ストアから消えた）・自動取得の対象外（設定の問題）は数えない。
 				14 => self::rakutenListing(
 					array(
@@ -1994,15 +2008,20 @@ final class QueueMaintenanceTest extends TestCase {
 					),
 				),
 			),
-			array( 'last_pass_at' => $now - 3 * 3600 )
+			array( 'last_pass_start_by_account' => array( 'rakuten' => $now - 3 * 3600 ) )
 		);
 
 		$row = $this->freshnessRow( 'rakuten' );
 		$this->assertNotNull( $row );
 		$this->assertSame( 1, $row['passes'] );
-		$this->assertSame( 4, $row['offers_max'] );
-		$this->assertSame( 2, $row['stale_max'] );
+		$this->assertSame( 6, $row['offers_max'] );
+		$this->assertSame( 4, $row['stale_max'] );
 		$this->assertSame( 1, $row['unfetched_max'] );
+		// 周回ごとの記録にも、この周回の数（未取得は 13 だけ。鮮度切れは 11・12・17・18）と始まり・終わりを残す。
+		$pass = PriceFreshnessLog::passes( 'rakuten', time() )[0];
+		$this->assertSame( array( 6, 4, 1 ), array( $pass['offers'], $pass['stale'], $pass['unfetched'] ) );
+		$this->assertLessThanOrEqual( $pass['ended_at'], $pass['started_at'] );
+		$this->assertEqualsWithDelta( time(), $pass['ended_at'], 5 );
 		$this->assertEqualsWithDelta( 3 * 3600, $row['max_gap_seconds'], 5 );
 		$this->assertSame( 0, $this->options[ FreshnessTally::OPTION_KEY ]['counted_through'] );
 	}
@@ -2049,21 +2068,25 @@ final class QueueMaintenanceTest extends TestCase {
 		$result = ( new QueueMaintenance( $repo, new Enqueuer(), $this->registry(), new SweepCursor(), freshness: new FreshnessTally() ) )->sweep( 1 );
 
 		$this->assertFalse( $result );
+		$tallyState = $this->options[ FreshnessTally::OPTION_KEY ];
+		// 周回が始まった時刻（この掃引を呼んだ時刻）を残す。
+		$this->assertEqualsWithDelta( time(), $tallyState['pass_started_at'], 5 );
+		unset( $tallyState['pass_started_at'] );
 		$this->assertSame(
 			array(
-				'counted_through' => 10,
-				'accounts'        => array(
+				'counted_through'            => 10,
+				'accounts'                   => array(
 					'rakuten' => array(
 						'offers'    => 1,
 						'stale'     => 1,
 						'unfetched' => 0,
 					),
 				),
-				'last_pass_at'    => null,
-				'next_cursor'     => 10,
-				'partial'         => false,
+				'last_pass_start_by_account' => array(),
+				'next_cursor'                => 10,
+				'partial'                    => false,
 			),
-			$this->options[ FreshnessTally::OPTION_KEY ]
+			$tallyState
 		);
 		$this->assertSame( 10, $this->options[ SweepCursor::OPTION_KEY ] );
 		$this->assertNull( $this->freshnessRow( 'rakuten' ) );
@@ -2151,7 +2174,7 @@ final class QueueMaintenanceTest extends TestCase {
 		// 50 より手前の鮮度切れを数えていないので、1 周ぶんとして書かない（少なく出さない）。
 		$this->assertNull( $this->freshnessRow( 'rakuten' ) );
 		// 記録しなかった周回の時刻は、次の周回の間隔に使わない。
-		$this->assertNull( $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_at'] );
+		$this->assertSame( array(), $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_start_by_account'] );
 	}
 
 	public function test_sweep_鮮度を数えるときは別のワーカーが進めたカーソルを読み直す(): void {
@@ -2160,17 +2183,18 @@ final class QueueMaintenanceTest extends TestCase {
 		$this->options[ SweepCursor::OPTION_KEY ]       = 10;
 		$this->cachedOptions[ SweepCursor::OPTION_KEY ] = 5;
 		$this->options[ FreshnessTally::OPTION_KEY ]    = array(
-			'counted_through' => 10,
-			'accounts'        => array(
+			'counted_through'            => 10,
+			'accounts'                   => array(
 				'rakuten' => array(
 					'offers'    => 1,
 					'stale'     => 1,
 					'unfetched' => 0,
 				),
 			),
-			'last_pass_at'    => null,
-			'next_cursor'     => 10,
-			'partial'         => false,
+			'pass_started_at'            => time() - 600,
+			'last_pass_start_by_account' => array(),
+			'next_cursor'                => 10,
+			'partial'                    => false,
 		);
 		$this->stubQueueDepth( 0 );
 		WP_Mock::userFunction( 'get_posts' )->andReturn( array( 11 ) );

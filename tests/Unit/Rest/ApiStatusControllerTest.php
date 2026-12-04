@@ -100,6 +100,7 @@ final class ApiStatusControllerTest extends TestCase {
 				'unfetched' => 1,
 			),
 			$now - 60,
+			$now - 60,
 			$now - 60 - 10800
 		);
 		AccountPause::recordRateLimited( 'amazon', $now - 7200 );
@@ -153,6 +154,18 @@ final class ApiStatusControllerTest extends TestCase {
 				),
 			),
 			$amazon['freshness']
+		);
+		$this->assertSame(
+			array(
+				array(
+					'started_at' => gmdate( 'c', $now - 60 ),
+					'ended_at'   => gmdate( 'c', $now - 60 ),
+					'offers'     => 12,
+					'stale'      => 2,
+					'unfetched'  => 1,
+				),
+			),
+			$amazon['freshness_passes']
 		);
 		$this->assertSame(
 			array(
@@ -266,6 +279,27 @@ final class ApiStatusControllerTest extends TestCase {
 		$this->assertSame( 'ongoing', $pauses[0]['status'] );
 	}
 
+	public function test_前の版が書いた日ごとの行だけがあるときは_周回ごとの記録は空で返す(): void {
+		$now = time();
+		// 前の版が書いた日ごとの行（周回ごとの記録はまだ無い）。
+		$this->options[ PriceFreshnessLog::OPTION_PREFIX . 'amazon' ] = array(
+			wp_date( 'Y-m-d', $now ) => array(
+				'passes'          => 1,
+				'offers_max'      => 3,
+				'stale_max'       => 1,
+				'unfetched_max'   => 0,
+				'max_gap_seconds' => 10800,
+				'last_pass_at'    => $now - 60,
+			),
+		);
+		$this->cachedOptions = array();
+
+		$amazon = $this->controller()->show( new WP_REST_Request() )->data['accounts'][0];
+
+		$this->assertSame( gmdate( 'c', $now - 60 ), $amazon['freshness'][0]['last_pass_at'] );
+		$this->assertSame( array(), $amazon['freshness_passes'] );
+	}
+
 	public function test_応答のキーは決まったものだけ(): void {
 		AccountPause::recordRateLimited( 'amazon', time() - 60 );
 		ApiUsage::record( 'amazon', ApiUsage::KIND_CALLS, time() );
@@ -277,6 +311,7 @@ final class ApiStatusControllerTest extends TestCase {
 				'unfetched' => 0,
 			),
 			time(),
+			time(),
 			null
 		);
 
@@ -284,9 +319,10 @@ final class ApiStatusControllerTest extends TestCase {
 		$amazon = $data['accounts'][0];
 
 		$this->assertSame( array( 'logging', 'timezone', 'generated_at', 'accounts' ), array_keys( $data ) );
-		$this->assertSame( array( 'code', 'label', 'usage', 'freshness', 'pauses', 'current_pause' ), array_keys( $amazon ) );
+		$this->assertSame( array( 'code', 'label', 'usage', 'freshness', 'freshness_passes', 'pauses', 'current_pause' ), array_keys( $amazon ) );
 		$this->assertSame( array( 'date', 'calls', 'rate_limited', 'not_eligible', 'succeeded', 'failed' ), array_keys( $amazon['usage'][0] ) );
 		$this->assertSame( array( 'date', 'passes', 'offers_max', 'stale_max', 'unfetched_max', 'max_gap_seconds', 'last_pass_at' ), array_keys( $amazon['freshness'][0] ) );
+		$this->assertSame( array( 'started_at', 'ended_at', 'offers', 'stale', 'unfetched' ), array_keys( $amazon['freshness_passes'][0] ) );
 		$this->assertSame( array( 'reason', 'status', 'started', 'last_failed_at', 'failures', 'ended' ), array_keys( $amazon['pauses'][0] ) );
 		$this->assertSame( array( 'reason', 'since', 'until', 'updated', 'active' ), array_keys( $amazon['current_pause'] ) );
 	}

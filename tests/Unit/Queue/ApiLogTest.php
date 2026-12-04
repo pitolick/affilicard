@@ -57,6 +57,8 @@ final class ApiLogTest extends TestCase {
 			$this->assertSame( array( '1970-01-06' ), array_keys( $this->options[ ApiUsage::OPTION_PREFIX . $account ] ) );
 			$this->assertSame( array(), $this->options[ PauseHistory::OPTION_PREFIX . $account ] );
 			$this->assertSame( array( '1970-01-06' ), array_keys( $this->options[ PriceFreshnessLog::OPTION_PREFIX . $account ] ) );
+			// 周回ごとの記録も、終わった日で同じように切り詰める。
+			$this->assertSame( array( 5 * self::DAY ), array_column( $this->options[ PriceFreshnessLog::PASSES_OPTION_PREFIX . $account ], 1 ) );
 		}
 	}
 
@@ -107,6 +109,7 @@ final class ApiLogTest extends TestCase {
 			$this->assertArrayNotHasKey( ApiUsage::OPTION_PREFIX . $account, $this->options );
 			$this->assertArrayNotHasKey( PauseHistory::OPTION_PREFIX . $account, $this->options );
 			$this->assertArrayNotHasKey( PriceFreshnessLog::OPTION_PREFIX . $account, $this->options );
+			$this->assertArrayNotHasKey( PriceFreshnessLog::PASSES_OPTION_PREFIX . $account, $this->options );
 			$this->assertArrayHasKey( AccountPause::OPTION_PREFIX . $account, $this->options, '今の停止（価格更新を止める記録）は消さない' );
 		}
 	}
@@ -114,7 +117,7 @@ final class ApiLogTest extends TestCase {
 	public function test_deleteAllは掃引の途中の集計も消し_消す前の件数を次の周回の記録に戻さない(): void {
 		// 周回の途中（続きは 5 から）で「記録を消す」を押した。
 		$tally = new FreshnessTally();
-		$tally->begin( 0 );
+		$tally->begin( 0, 0 );
 		$tally->addProduct(
 			5,
 			array(
@@ -132,17 +135,18 @@ final class ApiLogTest extends TestCase {
 
 		// 続きを読んで周回を終えても、消す前の件数は書かない（先頭から数えていないので記録しない）。
 		$tally = new FreshnessTally();
-		$tally->begin( 5 );
+		$tally->begin( 5, self::DAY );
 		$tally->finish( true, self::DAY, 0 );
 		$this->assertSame( array(), PriceFreshnessLog::days( 'amazon', self::DAY ) );
 	}
 
 	public function test_storedAccountsは記録を保存しているaccountを重複なく返す(): void {
 		$this->seed( 'amazon' );
-		$this->options[ PauseHistory::OPTION_PREFIX . 'history-only' ]        = array();
-		$this->options[ PriceFreshnessLog::OPTION_PREFIX . 'freshness-only' ] = array();
+		$this->options[ PauseHistory::OPTION_PREFIX . 'history-only' ]            = array();
+		$this->options[ PriceFreshnessLog::OPTION_PREFIX . 'freshness-only' ]     = array();
+		$this->options[ PriceFreshnessLog::PASSES_OPTION_PREFIX . 'passes-only' ] = array();
 
-		$this->assertSame( array( 'amazon', 'history-only', 'freshness-only' ), ApiLog::storedAccounts() );
+		$this->assertSame( array( 'amazon', 'history-only', 'freshness-only', 'passes-only' ), ApiLog::storedAccounts() );
 	}
 
 	/**
@@ -156,8 +160,8 @@ final class ApiLogTest extends TestCase {
 			'stale'     => 0,
 			'unfetched' => 0,
 		);
-		PriceFreshnessLog::recordPass( $account, $counts, 0, null );
-		PriceFreshnessLog::recordPass( $account, $counts, 5 * self::DAY, 0 );
+		PriceFreshnessLog::recordPass( $account, $counts, 0, 0, null );
+		PriceFreshnessLog::recordPass( $account, $counts, 5 * self::DAY, 5 * self::DAY, 0 );
 		AccountPause::recordRateLimited( $account, 0 );
 		AccountPause::recordSuccess( $account, 10, 10 );
 		$this->options[ AccountPause::OPTION_PREFIX . $account ] = array(

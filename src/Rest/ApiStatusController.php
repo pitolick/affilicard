@@ -16,7 +16,7 @@ use WP_REST_Response;
 /**
  * `/affilicard/v1/api-status` — account ごとの API の利用記録と停止の履歴。
  *
- * - GET: 日次集計（ApiUsage）・価格の鮮度（PriceFreshnessLog）・停止の履歴（PauseHistory）・今の停止（AccountPause）を
+ * - GET: 日次集計（ApiUsage）・価格の鮮度（PriceFreshnessLog の日ごと・周回ごと）・停止の履歴（PauseHistory）・今の停止（AccountPause）を
  *   返す読み取り専用の口。
  *   管理画面の外（サイトの運用スクリプト等）から API の状態を確かめられるよう、既定では `edit_posts`
  *   （投稿者以上）で読める。認証情報や価格は含めない。`affilicard_api_status_capability` フィルタで
@@ -24,6 +24,7 @@ use WP_REST_Response;
  * - DELETE: 記録をすべて消す（manage_options）。記録を OFF にしても今ある記録は残るため、消す操作は別に置く。
  *
  * 時刻は ISO 8601（UTC）、日付（usage[].date・freshness[].date）はサイトのタイムゾーンで区切った日付。
+ * 期間（1 か月など）について価格が欠けなかったかを確かめるときは、日付の区切りに頼らない freshness_passes を使う。
  */
 final class ApiStatusController {
 
@@ -77,18 +78,28 @@ final class ApiStatusController {
 			$definition = $this->accountRegistry->get( $code );
 			$current    = AccountPause::get( $code );
 			$accounts[] = array(
-				'code'          => $code,
-				'label'         => null !== $definition ? $definition->label() : $code,
-				'usage'         => ApiUsage::days( $code, $now ),
-				'freshness'     => array_map(
+				'code'             => $code,
+				'label'            => null !== $definition ? $definition->label() : $code,
+				'usage'            => ApiUsage::days( $code, $now ),
+				'freshness'        => array_map(
 					static fn( array $day ): array => array_merge( $day, array( 'last_pass_at' => self::iso( $day['last_pass_at'] ) ) ),
 					PriceFreshnessLog::days( $code, $now )
 				),
-				'pauses'        => array_map(
+				'freshness_passes' => array_map(
+					static fn( array $pass ): array => array_merge(
+						$pass,
+						array(
+							'started_at' => self::iso( $pass['started_at'] ),
+							'ended_at'   => self::iso( $pass['ended_at'] ),
+						)
+					),
+					PriceFreshnessLog::passes( $code, $now )
+				),
+				'pauses'           => array_map(
 					static fn( array $entry ): array => self::pauseEntry( $entry, $current ),
 					PauseHistory::entries( $code, $now )
 				),
-				'current_pause' => null === $current ? null : array(
+				'current_pause'    => null === $current ? null : array(
 					'reason'  => $current['reason'],
 					'since'   => self::iso( $current['since'] ),
 					'until'   => self::iso( $current['until'] ),

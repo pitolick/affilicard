@@ -143,7 +143,7 @@ final class QueueMaintenance {
 			OptionCache::forget( SweepCursor::OPTION_KEY );
 		}
 		$after = $this->cursor->get();
-		$this->freshness?->begin( $after );
+		$this->freshness?->begin( $after, time() );
 
 		// カーソルより後ろの ID だけを取る。PHP 側で filter すると取得済みの先頭に
 		// カーソル以前の商品が含まれるぶん 1 回に進む件数が目減りし、カーソルが末尾に
@@ -385,7 +385,8 @@ final class QueueMaintenance {
 		}
 
 		$completed = ! $capped && null === $firstUnconfirmedId && count( $ids ) < $maxProducts;
-		$this->freshness?->finish( $completed, $now, $lastSeen );
+		// 周回の終わりの時刻は、この呼び出しで商品を読み終えた後に取る（読む前の $now だと、読んだ時刻より早く出る）。
+		$this->freshness?->finish( $completed, time(), $lastSeen );
 		if ( $completed ) {
 			$this->cursor->clear();
 			update_option( self::OPTION_LAST_COMPLETED, gmdate( 'c' ), false );
@@ -400,8 +401,10 @@ final class QueueMaintenance {
 	}
 
 	/**
-	 * 選んだ購入リンクを、鮮度切れ（取得を試したのに表示期限の内側で確かめられていない）と
-	 * 一度も取得を試していないものに分けて数え、$counts に足して返す。
+	 * 選んだ購入リンクのうち表示期限の内側で確かめられていないものを、まだ一度も価格を確かめておらず取得も
+	 * 試していないもの（未取得。公開した直後で最初の取得を待つもの）と、それ以外（鮮度切れ。取得を試したか、
+	 * 価格を確かめた時刻があるのに期限を過ぎたもの）に分けて数え、$counts に足して返す。外から価格と確かめた時刻を
+	 * 書いて登録した購入リンク（取得の時刻は空）も、期限を過ぎたら鮮度切れに数える（カードから価格が消えるため）。
 	 *
 	 * @param list<array<string, mixed>>                     $targets
 	 * @param array{offers: int, stale: int, unfetched: int} $counts
@@ -417,7 +420,8 @@ final class QueueMaintenance {
 			if ( PriceFreshness::isVerifiedFresh( $offer, $def, $now ) ) {
 				continue;
 			}
-			if ( '' === trim( ScalarField::string( $offer, 'last_fetched_at' ) ) ) {
+			if ( '' === trim( ScalarField::string( $offer, 'last_fetched_at' ) )
+				&& '' === trim( ScalarField::string( $offer, 'last_verified_at' ) ) ) {
 				++$counts['unfetched'];
 			} else {
 				++$counts['stale'];

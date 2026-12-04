@@ -184,5 +184,20 @@ test.describe('価格の鮮度の記録', () => {
 		expect(today.last_pass_at).toMatch(
 			/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/
 		);
+
+		// 周回ごとの記録: 終わった順に並び、最後の周回は鮮度切れを数えている。
+		expect(amazon.freshness_passes.length).toBeGreaterThanOrEqual(1);
+		const last = amazon.freshness_passes[amazon.freshness_passes.length - 1];
+		expect(Object.keys(last)).toEqual([
+			'started_at',
+			'ended_at',
+			'offers',
+			'stale',
+			'unfetched',
+		]);
+		expect(last.stale).toBeGreaterThanOrEqual(1);
+		expect(Date.parse(last.started_at)).toBeLessThanOrEqual(
+			Date.parse(last.ended_at)
+		);
 	});
 });

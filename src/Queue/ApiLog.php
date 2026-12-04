@@ -82,7 +82,7 @@ final class ApiLog {
 			return array();
 		}
 		$accounts = array();
-		foreach ( array( ApiUsage::OPTION_PREFIX, PauseHistory::OPTION_PREFIX, PriceFreshnessLog::OPTION_PREFIX ) as $prefix ) {
+		foreach ( array( ApiUsage::OPTION_PREFIX, PauseHistory::OPTION_PREFIX, PriceFreshnessLog::OPTION_PREFIX, PriceFreshnessLog::PASSES_OPTION_PREFIX ) as $prefix ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- option 名の前方一致の一覧は API が無い。値は delete_option / get_option で扱う。
 			$names = $wpdb->get_col(
 				$wpdb->prepare(
