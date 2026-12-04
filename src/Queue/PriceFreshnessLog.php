@@ -234,7 +234,8 @@ final class PriceFreshnessLog {
 			}
 			$pass = array_values( $pass );
 			foreach ( $pass as $value ) {
-				if ( ! is_numeric( $value ) ) {
+				// 整数でない値（小数など）を整数に丸めて読むと、崩れた値が正しい数に見える。読み飛ばす。
+				if ( ! self::isIntegerLike( $value ) ) {
 					continue 2;
 				}
 			}
@@ -251,6 +252,13 @@ final class PriceFreshnessLog {
 			static fn( array $a, array $b ): int => $a[1] <=> $b[1]
 		);
 		return $passes;
+	}
+
+	/**
+	 * 整数か、整数を表す文字列か。
+	 */
+	private static function isIntegerLike( mixed $value ): bool {
+		return is_int( $value ) || ( is_string( $value ) && 1 === preg_match( '/^-?\d+$/', $value ) );
 	}
 
 	/**

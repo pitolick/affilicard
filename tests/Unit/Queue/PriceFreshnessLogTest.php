@@ -156,6 +156,9 @@ final class PriceFreshnessLogTest extends TestCase {
 			array( 500, 600, 10 ),
 			'not-an-array',
 			array( 700, 800, '7', -1, 0 ),
+			// 整数でない数（小数・小数の文字列）は、整数に丸めずに読み飛ばす。
+			array( 900, 1000, 1.5, 0, 0 ),
+			array( 900, 1000, 10, '0.5', 0 ),
 		);
 
 		$this->assertSame(
