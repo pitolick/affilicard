@@ -1994,7 +1994,7 @@ final class QueueMaintenanceTest extends TestCase {
 					),
 				),
 			),
-			array( 'last_pass_at' => $now - 3 * 3600 )
+			array( 'last_pass_by_account' => array( 'rakuten' => $now - 3 * 3600 ) )
 		);
 
 		$row = $this->freshnessRow( 'rakuten' );
@@ -2003,6 +2003,9 @@ final class QueueMaintenanceTest extends TestCase {
 		$this->assertSame( 4, $row['offers_max'] );
 		$this->assertSame( 2, $row['stale_max'] );
 		$this->assertSame( 1, $row['unfetched_max'] );
+		// 割合は、取得を試した購入リンク（10・11・12）のうちの鮮度切れ（11・12）。
+		$this->assertSame( 2, $row['worst_stale'] );
+		$this->assertSame( 3, $row['worst_attempted'] );
 		$this->assertEqualsWithDelta( 3 * 3600, $row['max_gap_seconds'], 5 );
 		$this->assertSame( 0, $this->options[ FreshnessTally::OPTION_KEY ]['counted_through'] );
 	}
@@ -2051,17 +2054,17 @@ final class QueueMaintenanceTest extends TestCase {
 		$this->assertFalse( $result );
 		$this->assertSame(
 			array(
-				'counted_through' => 10,
-				'accounts'        => array(
+				'counted_through'      => 10,
+				'accounts'             => array(
 					'rakuten' => array(
 						'offers'    => 1,
 						'stale'     => 1,
 						'unfetched' => 0,
 					),
 				),
-				'last_pass_at'    => null,
-				'next_cursor'     => 10,
-				'partial'         => false,
+				'last_pass_by_account' => array(),
+				'next_cursor'          => 10,
+				'partial'              => false,
 			),
 			$this->options[ FreshnessTally::OPTION_KEY ]
 		);
@@ -2151,7 +2154,7 @@ final class QueueMaintenanceTest extends TestCase {
 		// 50 より手前の鮮度切れを数えていないので、1 周ぶんとして書かない（少なく出さない）。
 		$this->assertNull( $this->freshnessRow( 'rakuten' ) );
 		// 記録しなかった周回の時刻は、次の周回の間隔に使わない。
-		$this->assertNull( $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_at'] );
+		$this->assertSame( array(), $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_by_account'] );
 	}
 
 	public function test_sweep_鮮度を数えるときは別のワーカーが進めたカーソルを読み直す(): void {
@@ -2168,7 +2171,7 @@ final class QueueMaintenanceTest extends TestCase {
 					'unfetched' => 0,
 				),
 			),
-			'last_pass_at'    => null,
+			'last_pass_by_account' => array(),
 			'next_cursor'     => 10,
 			'partial'         => false,
 		);

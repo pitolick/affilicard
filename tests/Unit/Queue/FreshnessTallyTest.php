@@ -66,6 +66,45 @@ final class FreshnessTallyTest extends TestCase {
 		$this->assertSame( 1, PriceFreshnessLog::days( 'rakuten', $now )[0]['offers_max'] );
 	}
 
+	public function test_周回の間隔はaccountごとに_そのaccountを前に記録した周回から測る(): void {
+		$run = function ( int $at, array $perAccount ): void {
+			$tally = new FreshnessTally();
+			$tally->begin( 0 );
+			$tally->addProduct( 1, $perAccount );
+			$tally->finish( true, $at, 0 );
+		};
+		$both = array_merge( self::counts( 'amazon', 1, 0 ), self::counts( 'rakuten', 1, 0 ) );
+
+		// 初めての周回（前の周回が分からない）は前の日に置き、翌日の行の間隔を見る。
+		$run( 22 * self::HOUR, $both );
+		// Amazon を数えなかった周回（プラットフォームを無効にした間など）。
+		$run( 25 * self::HOUR, self::counts( 'rakuten', 1, 0 ) );
+		$run( 28 * self::HOUR, $both );
+
+		// Amazon は 22 時から翌 4 時まで見ていないので、1 時の周回からの 3 時間ではなく 6 時間。
+		$this->assertSame( 6 * self::HOUR, PriceFreshnessLog::days( 'amazon', 28 * self::HOUR )[1]['max_gap_seconds'] );
+		$this->assertSame( 3 * self::HOUR, PriceFreshnessLog::days( 'rakuten', 28 * self::HOUR )[1]['max_gap_seconds'] );
+	}
+
+	public function test_前の版が残したaccount共通の前の周回の時刻は使わない(): void {
+		// 前の版は、どの account を数えたかに関わらず前の周回の時刻を 1 つだけ残していた。
+		$this->options[ FreshnessTally::OPTION_KEY ] = array(
+			'counted_through' => 0,
+			'accounts'        => array(),
+			'last_pass_at'    => 10 * self::HOUR,
+			'next_cursor'     => null,
+			'partial'         => false,
+		);
+
+		$tally = new FreshnessTally();
+		$tally->begin( 0 );
+		$tally->addProduct( 3, self::counts( 'amazon', 1, 0 ) );
+		$tally->finish( true, 13 * self::HOUR, 0 );
+
+		$this->assertNull( PriceFreshnessLog::days( 'amazon', 13 * self::HOUR )[0]['max_gap_seconds'] );
+		$this->assertArrayNotHasKey( 'last_pass_at', $this->options[ FreshnessTally::OPTION_KEY ] );
+	}
+
 	public function test_巻き戻して読み直した商品は二重に数えない(): void {
 		$tally = new FreshnessTally();
 		$tally->begin( 0 );
@@ -89,8 +128,8 @@ final class FreshnessTallyTest extends TestCase {
 	public function test_カーソルが0なら途中の集計を捨てて数え直し_前の周回の時刻は残す(): void {
 		$this->options[ FreshnessTally::OPTION_KEY ] = array(
 			'counted_through' => 9,
-			'accounts'        => self::counts( 'amazon', 4, 4 ),
-			'last_pass_at'    => 10 * self::HOUR,
+			'accounts'             => self::counts( 'amazon', 4, 4 ),
+			'last_pass_by_account' => array( 'amazon' => 10 * self::HOUR ),
 		);
 
 		$tally = new FreshnessTally();
@@ -104,11 +143,11 @@ final class FreshnessTallyTest extends TestCase {
 		$this->assertSame( 3 * self::HOUR, $day['max_gap_seconds'] );
 		$this->assertSame(
 			array(
-				'counted_through' => 0,
-				'accounts'        => array(),
-				'last_pass_at'    => 13 * self::HOUR,
-				'next_cursor'     => null,
-				'partial'         => false,
+				'counted_through'      => 0,
+				'accounts'             => array(),
+				'last_pass_by_account' => array( 'amazon' => 13 * self::HOUR ),
+				'next_cursor'          => null,
+				'partial'              => false,
 			),
 			$this->options[ FreshnessTally::OPTION_KEY ]
 		);
@@ -125,7 +164,7 @@ final class FreshnessTallyTest extends TestCase {
 		$tally->begin( 0 );
 		$tally->addProduct( 1, self::counts( 'amazon', 1, 0 ) );
 		$tally->finish( true, 26 * self::HOUR, 0 );
-		$this->assertSame( 7 * self::HOUR, $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_at'] );
+		$this->assertSame( array( 'amazon' => 7 * self::HOUR ), $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_by_account'] );
 
 		$this->setApiLogSettings( true, 7 );
 		$tally = new FreshnessTally();
@@ -153,7 +192,7 @@ final class FreshnessTallyTest extends TestCase {
 		$this->setApiLogSettings( true, 7 );
 
 		$this->assertSame( array(), PriceFreshnessLog::days( 'amazon', self::HOUR ) );
-		$this->assertNull( $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_at'] );
+		$this->assertSame( array(), $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_by_account'] );
 	}
 
 	public function test_保存の形が崩れていたら空から始める(): void {
@@ -167,7 +206,11 @@ final class FreshnessTallyTest extends TestCase {
 					'stale'  => -3,
 				),
 			),
-			'last_pass_at'    => 'never',
+			'last_pass_by_account' => array(
+				'amzn' => 'never',
+				''     => self::HOUR,
+				'dmm'  => -5,
+			),
 			'next_cursor'     => '4',
 			'partial'         => 'yes',
 		);
@@ -207,10 +250,10 @@ final class FreshnessTallyTest extends TestCase {
 		// 古い版へ戻している間に掃引が進み、カーソルは集計の続きの位置（5）から 40 へ動いていた。
 		$this->options[ FreshnessTally::OPTION_KEY ] = array(
 			'counted_through' => 5,
-			'accounts'        => self::counts( 'amazon', 2, 0 ),
-			'last_pass_at'    => self::HOUR,
-			'next_cursor'     => 5,
-			'partial'         => false,
+			'accounts'             => self::counts( 'amazon', 2, 0 ),
+			'last_pass_by_account' => array( 'amazon' => self::HOUR ),
+			'next_cursor'          => 5,
+			'partial'              => false,
 		);
 
 		$tally = new FreshnessTally();
@@ -225,7 +268,7 @@ final class FreshnessTallyTest extends TestCase {
 
 		$this->assertSame( array(), PriceFreshnessLog::days( 'amazon', 3 * self::HOUR ) );
 		// 古い版へ戻していた間のことは分からないので、前の周回の時刻（1 時）も使わない。
-		$this->assertNull( $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_at'] );
+		$this->assertSame( array(), $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_by_account'] );
 	}
 
 	public function test_別のワーカーが書いた集計を読み直す(): void {
@@ -294,7 +337,7 @@ final class FreshnessTallyTest extends TestCase {
 		$tally->finish( true, self::HOUR, 0 );
 
 		$this->assertSame( array(), PriceFreshnessLog::days( 'amazon', self::HOUR ) );
-		$this->assertNull( $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_at'] );
+		$this->assertSame( array(), $this->options[ FreshnessTally::OPTION_KEY ]['last_pass_by_account'] );
 	}
 
 	public function test_別のリクエストでOFFにした後に始まった呼び出しを含む周回は_読み直して記録しない(): void {
