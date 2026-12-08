@@ -10,7 +10,7 @@ import {
 } from '@wordpress/components';
 import { __, sprintf } from '@wordpress/i18n';
 import { fetchPlatforms } from '../api/platforms';
-import { canApplyLinkTemplate } from '../linkTemplate';
+import { canApplyLinkTemplate, isAffiliatePlatform } from '../linkTemplate';
 import { productTypeLabel, typeAllowsOfferField } from '../productTypes';
 
 // Affilicard\Pricing\OfferSelector::DEFAULT_ORDER と揃える。
@@ -525,8 +525,10 @@ function offerStatusLabel(status) {
 // アフィリエイト URL 未設定・通常 URL 設定済みなら、カード描画は通常 URL へ
 // フォールバックする（CardRenderer と同じ判定）。ただしプラットフォームのリンク
 // テンプレートで組み立てられるならフォールバックではない（PHP の OfferUrl と同じ規則）。
+// アフィリエイトの無いサービスの作品ページもフォールバックではない（OfferUrl::linkKind() の `direct`）。
 function isOfferFallback(offer, platform) {
 	return (
+		isAffiliatePlatform(platform) &&
 		(offer.affiliate_url ?? '') === '' &&
 		(offer.regular_url ?? '') !== '' &&
 		!canApplyLinkTemplate(platform, offer.regular_url)

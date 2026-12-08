@@ -7,6 +7,7 @@
 import {
 	isUsableLinkTemplate,
 	canApplyLinkTemplate,
+	isAffiliatePlatform,
 } from '../../../src/Admin/linkTemplate';
 
 const hulu = {
@@ -70,5 +71,18 @@ describe( 'canApplyLinkTemplate', () => {
 		expect( canApplyLinkTemplate( undefined, 'https://www.hulu.jp/nny' ) ).toBe(
 			false
 		);
+	} );
+} );
+
+describe( 'isAffiliatePlatform', () => {
+	test.each( [
+		[ { affiliate: false }, false ],
+		[ { affiliate: true }, true ],
+		// この設定より前に保存したプラットフォーム（キーなし）は提携あり。PHP の fromArray と同じ。
+		[ {}, true ],
+		[ null, true ],
+		[ undefined, true ],
+	] )( '%p → %p', ( platform, expected ) => {
+		expect( isAffiliatePlatform( platform ) ).toBe( expected );
 	} );
 } );

@@ -240,4 +240,36 @@ final class TextLinkTest extends TestCase {
 		$this->assertNull( TextLink::choose( $entries, 'hulu', false ) );
 		$this->assertNull( TextLink::choose( array(), '', true ) );
 	}
+
+	public function test_アフィリエイトリンクにはlink属性affiliateとsponsoredを付ける(): void {
+		$html = $this->textLink( $this->product( array( 'amazon' => 'https://amazon.example/a' ) ) )->filter( self::LINK );
+
+		$this->assertStringContainsString( 'data-affilicard-link="affiliate"', $html );
+		$this->assertStringContainsString( 'rel="nofollow sponsored noopener"', $html );
+	}
+
+	public function test_アフィリエイトの無いサービスの作品ページはsponsoredを付けずlink属性directを付ける(): void {
+		$this->options[ PlatformConfig::OPTION_KEY ] = array(
+			( new PlatformDefinition( 'netflix', 'Netflix', 'manual', 1, true, array( 'generic' ), '見る', '#e50914', '#ffffff', affiliate: false ) )->toArray(),
+		);
+		$product                                     = $this->product(
+			array(),
+			array(
+				'listings' => array(
+					array(
+						'platform' => 'netflix',
+						'enabled'  => true,
+						'offers'   => array( array( 'regular_url' => 'https://netflix.example/title/1' ) ),
+					),
+				),
+			)
+		);
+
+		$html = $this->textLink( $product )->filter( self::LINK );
+
+		$this->assertStringContainsString( 'href="https://netflix.example/title/1"', $html );
+		$this->assertStringContainsString( 'data-affilicard-link="direct"', $html );
+		$this->assertStringContainsString( 'rel="nofollow noopener"', $html );
+		$this->assertStringNotContainsString( 'sponsored', $html );
+	}
 }

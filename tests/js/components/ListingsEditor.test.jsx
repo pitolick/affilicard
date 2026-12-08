@@ -151,6 +151,39 @@ describe( 'ListingsEditor', () => {
 		).not.toBeInTheDocument();
 	} );
 
+	test( 'アフィリエイトの無いサービスの作品ページにはフォールバック警告を出さない', async () => {
+		fetchPlatforms.mockResolvedValue( [
+			...platforms,
+			{ code: 'netflix', name: 'Netflix', affiliate: false },
+		] );
+		const listings = [
+			listingWith( {
+				platform: 'netflix',
+				offers: [
+					{
+						display_order: 100,
+						external_id: 'n1',
+						regular_url: 'https://netflix.example.test/title/1',
+						affiliate_url: '',
+					},
+				],
+			} ),
+		];
+		render(
+			<ListingsEditor listings={ listings } onChange={ () => {} } />
+		);
+		await waitFor( () =>
+			expect( fetchPlatforms ).toHaveBeenCalled()
+		);
+		// 購入リンクが描画されていること（何も出ていないから警告が無い、を防ぐ）。
+		expect( await screen.findByText( 'n1' ) ).toBeInTheDocument();
+		expect(
+			screen.queryByText(
+				/アフィリエイト URL 未設定、通常 URL にフォールバック中/
+			)
+		).not.toBeInTheDocument();
+	} );
+
 	describe( 'リンクテンプレート', () => {
 		const huluPlatforms = [
 			...platforms,

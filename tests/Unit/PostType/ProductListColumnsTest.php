@@ -367,6 +367,48 @@ final class ProductListColumnsTest extends TestCase {
 		$this->assertStringContainsString( '—', $output );
 	}
 
+	public function test_renderColumn_アフィリエイトの無いサービスならfallback警告を出さない(): void {
+		WP_Mock::userFunction( 'get_post_meta' )
+			->with( 457, ProductPostType::META_LISTINGS, true )
+			->andReturn(
+				array(
+					array(
+						'platform' => 'hulu',
+						'offers'   => array(
+							array(
+								'affiliate_url' => '',
+								'regular_url'   => 'https://www.hulu.jp/nny',
+							),
+						),
+					),
+				)
+			);
+		WP_Mock::userFunction( 'get_option' )
+			->andReturnUsing(
+				static function ( $key, $default = false ) {
+					if ( PlatformConfig::OPTION_KEY === $key ) {
+						return array(
+							array(
+								'code'      => 'hulu',
+								'affiliate' => false,
+							),
+						);
+					}
+					if ( GeneralSettings::OPTION_KEY === $key ) {
+						return array( 'fallback_on_terminal' => false );
+					}
+					return $default;
+				}
+			);
+
+		ob_start();
+		ProductListColumns::renderColumn( ProductListColumns::COLUMN_KEY, 457 );
+		$output = (string) ob_get_clean();
+
+		$this->assertStringNotContainsString( 'フォールバック', $output );
+		$this->assertStringContainsString( '—', $output );
+	}
+
 	public function test_renderColumn_echoes_em_dash_when_no_fallback(): void {
 		WP_Mock::userFunction( 'get_post_meta' )
 			->with( 456, ProductPostType::META_LISTINGS, true )

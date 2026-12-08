@@ -34,6 +34,15 @@ use Affilicard\Util\ScalarField;
  */
 final class OfferUrl {
 
+	/** アフィリエイトリンク（`affiliate_url` かリンクテンプレートで組み立てた URL）を出している。 */
+	public const LINK_AFFILIATE = 'affiliate';
+
+	/** アフィリエイトの無いサービス（{@see PlatformDefinition::$affiliate} が false）の作品ページを出している。 */
+	public const LINK_DIRECT = 'direct';
+
+	/** アフィリエイトのあるサービスなのに、アフィリエイトリンクが無く作品ページを出している（フォールバック）。 */
+	public const LINK_FALLBACK = 'fallback';
+
 	/**
 	 * 購入リンクの href を決める。
 	 *
@@ -58,6 +67,38 @@ final class OfferUrl {
 	}
 
 	/**
+	 * {@see self::ctaHref()} が出す URL の種類。出せる URL が 1 つも無ければ空文字。
+	 *
+	 * `rel="sponsored"`（{@see self::rel()}）・計測の `data-affilicard-link`・管理画面の
+	 * フォールバック警告は、すべてこの答えで決める。プラットフォームの設定ではなく
+	 * **実際に出す URL の出どころ**で決めるので、アフィリエイトの無いサービスでも入会ページの
+	 * アフィリエイト URL を入れた購入リンクは `affiliate` になる。
+	 *
+	 * `$platform` が null なら「アフィリエイトのあるサービス」として扱う（作品ページは `fallback`）。
+	 *
+	 * @param array<string, mixed> $offer
+	 * @return ''|'affiliate'|'direct'|'fallback'
+	 */
+	public static function linkKind( array $offer, ?PlatformDefinition $platform = null ): string {
+		if ( '' !== self::affiliateHref( $offer, $platform ) ) {
+			return self::LINK_AFFILIATE;
+		}
+		if ( '' === self::validated( $offer, 'regular_url' ) ) {
+			return '';
+		}
+		return null !== $platform && ! $platform->affiliate ? self::LINK_DIRECT : self::LINK_FALLBACK;
+	}
+
+	/**
+	 * CTA・テキストリンクに付ける `rel`。広告のリンク（アフィリエイトリンク）にだけ `sponsored` を付ける。
+	 *
+	 * @param string $linkKind {@see self::linkKind()} の答え
+	 */
+	public static function rel( string $linkKind ): string {
+		return self::LINK_AFFILIATE === $linkKind ? 'nofollow sponsored noopener' : 'nofollow noopener';
+	}
+
+	/**
 	 * この offer が「アフィリエイト URL が無いため素の商品 URL を出している」状態か。
 	 *
 	 * {@see self::ctaHref()} と同じ検証を通すので、**答えは必ずカードの実物と一致する**。
@@ -65,12 +106,13 @@ final class OfferUrl {
 	 * なく、そもそも表示されない。
 	 *
 	 * テンプレートで組み立てられた offer はフォールバックではない（アフィリエイトリンクを出している）。
+	 * アフィリエイトの無いサービス（{@see PlatformDefinition::$affiliate} が false）の作品ページも
+	 * フォールバックではない（{@see self::LINK_DIRECT}）。
 	 *
 	 * @param array<string, mixed> $offer
 	 */
 	public static function isRegularUrlFallback( array $offer, ?PlatformDefinition $platform = null ): bool {
-		return '' === self::affiliateHref( $offer, $platform )
-			&& '' !== self::validated( $offer, 'regular_url' );
+		return self::LINK_FALLBACK === self::linkKind( $offer, $platform );
 	}
 
 	/**

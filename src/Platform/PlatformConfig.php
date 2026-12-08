@@ -86,11 +86,18 @@ final class PlatformConfig {
 	}
 
 	/**
-	 * デフォルトのプラットフォーム定義（7 件: ebook 3 + vod 4）。Plugin::onActivate で seed する想定。
+	 * デフォルトのプラットフォーム定義（12 件: ebook 3 + vod 9）。Plugin::onActivate で seed する想定。
 	 *
-	 * VOD は「作品単位のアフィリエイトリンクを持てるサービス」だけを置く（Netflix のように
-	 * アフィリエイトが無い・入会 LP 固定のサービスは商品カードの対象外）。`linkHosts` は
-	 * サービスのドメインなので既定に入れるが、`linkTemplate` はトラッキング ID を含みサイトごとに
+	 * VOD は配信していると確かめられたサービスを、アフィリエイトの有無に関係なく置く（#198）。
+	 * 並びはアフィリエイトのあるサービスを先にする:
+	 *
+	 * 1. 作品単位のアフィリエイトリンクを作れるサービス（U-NEXT・Hulu・Prime Video・DMM TV）
+	 * 2. 入会ページにしかアフィリエイトリンクを作れないサービス（Disney+・ABEMA・dアニメストア・
+	 *    WOWOWオンデマンド）。購入リンクの `regular_url` に作品ページ、`affiliate_url` に入会ページの
+	 *    アフィリエイトリンクを入れる運用（README「入会ページにしかアフィリエイトリンクを作れないサービス」）
+	 * 3. アフィリエイトの無いサービス（Netflix。`affiliate: false`）
+	 *
+	 * `linkHosts` はサービスのドメインなので既定に入れるが、`linkTemplate` はトラッキング ID を含みサイトごとに
 	 * 違うため空にする（管理者が設定画面で入れる）。
 	 *
 	 * 既定値が使われるのは初回有効化時の seed だけで、保存済みのサイトには影響しない。
@@ -190,6 +197,72 @@ final class PlatformConfig {
 				'#ffffff',
 				priceTtlHours: 24,
 				linkHosts: array( 'tv.dmm.com' )
+			),
+			new PlatformDefinition(
+				'disney-plus',
+				__( 'Disney+', 'affilicard' ),
+				'manual',
+				9,
+				true,
+				array( 'vod' ),
+				__( 'Disney+で見る', 'affilicard' ),
+				'#01147c',
+				'#ffffff',
+				priceTtlHours: 24,
+				linkHosts: array( 'disneyplus.com' )
+			),
+			new PlatformDefinition(
+				'abema',
+				__( 'ABEMA', 'affilicard' ),
+				'manual',
+				10,
+				true,
+				array( 'vod' ),
+				__( 'ABEMAで見る', 'affilicard' ),
+				'#000000',
+				'#ffffff',
+				priceTtlHours: 24,
+				linkHosts: array( 'abema.tv' )
+			),
+			new PlatformDefinition(
+				'd-anime-store',
+				__( 'dアニメストア', 'affilicard' ),
+				'manual',
+				11,
+				true,
+				array( 'vod' ),
+				__( 'dアニメストアで見る', 'affilicard' ),
+				'#eb5505',
+				'#ffffff',
+				priceTtlHours: 24,
+				linkHosts: array( 'animestore.docomo.ne.jp' )
+			),
+			new PlatformDefinition(
+				'wowow-ondemand',
+				__( 'WOWOWオンデマンド', 'affilicard' ),
+				'manual',
+				12,
+				true,
+				array( 'vod' ),
+				__( 'WOWOWオンデマンドで見る', 'affilicard' ),
+				'#c4001a',
+				'#ffffff',
+				priceTtlHours: 24,
+				linkHosts: array( 'wod.wowow.co.jp' )
+			),
+			new PlatformDefinition(
+				'netflix',
+				__( 'Netflix', 'affilicard' ),
+				'manual',
+				13,
+				true,
+				array( 'vod' ),
+				__( 'Netflixで見る', 'affilicard' ),
+				'#e50914',
+				'#ffffff',
+				priceTtlHours: 24,
+				linkHosts: array( 'netflix.com' ),
+				affiliate: false
 			),
 		);
 	}

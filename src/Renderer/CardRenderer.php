@@ -717,7 +717,8 @@ final class CardRenderer {
 			$continues_prev = $index > 0 && ( $entries[ $index - 1 ]['group'] ?? null ) === $group;
 			$continues_next = $index + 1 < $count && ( $entries[ $index + 1 ]['group'] ?? null ) === $group;
 
-			$url = OfferUrl::ctaHref( $offer, $platform );
+			$url       = OfferUrl::ctaHref( $offer, $platform );
+			$link_kind = OfferUrl::linkKind( $offer, $platform );
 
 			$block_override = isset( $cta_overrides[ $code ] ) ? trim( (string) $cta_overrides[ $code ] ) : '';
 			$override       = isset( $listing['button_label_override'] ) ? trim( (string) $listing['button_label_override'] ) : '';
@@ -814,7 +815,15 @@ final class CardRenderer {
 				}
 			}
 
-			$cta_tracking = array_merge( array( 'platform' => $code ), $tracking, array( 'variant' => $variant ) );
+			// link: アフィリエイトリンクか（affiliate / direct / fallback。{@see OfferUrl::linkKind()}）。
+			$cta_tracking = array_merge(
+				array( 'platform' => $code ),
+				$tracking,
+				array(
+					'variant' => $variant,
+					'link'    => $link_kind,
+				)
+			);
 
 			$row_class = 'affilicard-card__row';
 			if ( $continues_prev ) {
@@ -830,7 +839,7 @@ final class CardRenderer {
 			$rows .= '<li class="' . esc_attr( $row_class ) . '">'
 				. $platform_html
 				. '<div class="affilicard-card__pricing">' . $pricing . '</div>'
-				. '<a class="affilicard-card__cta"' . $this->trackingAttributes( $cta_tracking ) . ' href="' . esc_url( $url ) . '" target="_blank" rel="nofollow sponsored noopener" style="' . esc_attr( $btn_style ) . '">' . esc_html( $label ) . '</a>'
+				. '<a class="affilicard-card__cta"' . $this->trackingAttributes( $cta_tracking ) . ' href="' . esc_url( $url ) . '" target="_blank" rel="' . esc_attr( OfferUrl::rel( $link_kind ) ) . '" style="' . esc_attr( $btn_style ) . '">' . esc_html( $label ) . '</a>'
 				. '</li>';
 		}
 		return '' === $rows ? '' : '<ul class="affilicard-card__listings">' . $rows . '</ul>';

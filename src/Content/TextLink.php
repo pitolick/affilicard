@@ -33,8 +33,6 @@ final class TextLink {
 
 	public const CLASS_NAME = 'affilicard-link';
 
-	private const REL = 'nofollow sponsored noopener';
-
 	/** @var array<int, array<string, mixed>|null> 1 回の表示の中で読んだ商品（同じ商品を何度も読まない） */
 	private array $products = array();
 
@@ -123,8 +121,9 @@ final class TextLink {
 
 		$attrs['href']   = $url;
 		$attrs['target'] = '_blank';
-		$attrs['rel']    = self::REL;
-		foreach ( self::trackingPairs( $product, $entry['platform']->code, (string) ( $entry['variant'] ?? '' ) ) as $suffix => $value ) {
+		$link_kind       = OfferUrl::linkKind( $entry['offer'], $entry['platform'] );
+		$attrs['rel']    = OfferUrl::rel( $link_kind );
+		foreach ( self::trackingPairs( $product, $entry['platform']->code, (string) ( $entry['variant'] ?? '' ), $link_kind ) as $suffix => $value ) {
 			if ( '' !== $value ) {
 				$attrs[ 'data-affilicard-' . $suffix ] = $value;
 			}
@@ -200,15 +199,17 @@ final class TextLink {
 	 * カードの CTA と同じ計測用の属性（data-affilicard- に続くサフィックス => 値）。
 	 *
 	 * @param array<string, mixed> $product
+	 * @param string               $link_kind {@see OfferUrl::linkKind()} の答え
 	 * @return array<string, string>
 	 */
-	public static function trackingPairs( array $product, string $platform_code, string $variant ): array {
+	public static function trackingPairs( array $product, string $platform_code, string $variant, string $link_kind = '' ): array {
 		return array(
 			'platform'      => $platform_code,
 			'product-id'    => isset( $product['id'] ) && (int) $product['id'] > 0 ? (string) (int) $product['id'] : '',
 			'product-slug'  => isset( $product['slug'] ) ? trim( (string) $product['slug'] ) : '',
 			'product-title' => isset( $product['title'] ) ? trim( (string) $product['title'] ) : '',
 			'variant'       => $variant,
+			'link'          => $link_kind,
 		);
 	}
 

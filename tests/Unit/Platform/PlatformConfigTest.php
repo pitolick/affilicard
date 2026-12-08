@@ -154,10 +154,10 @@ final class PlatformConfigTest extends TestCase {
 		PlatformConfig::save( array( $first, $other, $second ) );
 	}
 
-	public function test_defaults_returns_seven_entries_with_expected_codes(): void {
+	public function test_defaults_returns_twelve_entries_with_expected_codes(): void {
 		$defaults = PlatformConfig::defaults();
 
-		$this->assertCount( 7, $defaults );
+		$this->assertCount( 12, $defaults );
 		$codes = array_map(
 			static function ( PlatformDefinition $d ): string {
 				return $d->code;
@@ -165,7 +165,20 @@ final class PlatformConfigTest extends TestCase {
 			$defaults
 		);
 		$this->assertSame(
-			array( 'dmm-books', 'amazon-kindle', 'rakuten-kobo', 'u-next', 'hulu', 'prime-video', 'dmm-tv' ),
+			array(
+				'dmm-books',
+				'amazon-kindle',
+				'rakuten-kobo',
+				'u-next',
+				'hulu',
+				'prime-video',
+				'dmm-tv',
+				'disney-plus',
+				'abema',
+				'd-anime-store',
+				'wowow-ondemand',
+				'netflix',
+			),
 			$codes
 		);
 		$this->assertSame( 'dmm-ebook', $defaults[0]->provider );
@@ -175,8 +188,8 @@ final class PlatformConfigTest extends TestCase {
 	}
 
 	/**
-	 * VOD は作品単位のアフィリエイトリンクを持てるサービスだけを置く。
-	 * Netflix（アフィリエイト無し）・dアニメストア（入会 LP 固定）は既定から外した。
+	 * VOD は配信を確かめられたサービスをアフィリエイトの有無に関係なく置く（#198）。
+	 * 並びは 作品単位のリンクを作れる → 入会ページ型 → アフィリエイトなし。
 	 */
 	public function test_defaults_include_vod_platforms(): void {
 		$defaults = PlatformConfig::defaults();
@@ -187,10 +200,15 @@ final class PlatformConfigTest extends TestCase {
 		}
 
 		$expected = array(
-			'u-next'      => array( 5, array( 'video.unext.jp' ) ),
-			'hulu'        => array( 6, array( 'hulu.jp' ) ),
-			'prime-video' => array( 7, array( 'amazon.co.jp' ) ),
-			'dmm-tv'      => array( 8, array( 'tv.dmm.com' ) ),
+			'u-next'         => array( 5, array( 'video.unext.jp' ) ),
+			'hulu'           => array( 6, array( 'hulu.jp' ) ),
+			'prime-video'    => array( 7, array( 'amazon.co.jp' ) ),
+			'dmm-tv'         => array( 8, array( 'tv.dmm.com' ) ),
+			'disney-plus'    => array( 9, array( 'disneyplus.com' ) ),
+			'abema'          => array( 10, array( 'abema.tv' ) ),
+			'd-anime-store'  => array( 11, array( 'animestore.docomo.ne.jp' ) ),
+			'wowow-ondemand' => array( 12, array( 'wod.wowow.co.jp' ) ),
+			'netflix'        => array( 13, array( 'netflix.com' ) ),
 		);
 		foreach ( $expected as $code => list( $order, $hosts ) ) {
 			$this->assertArrayHasKey( $code, $by_code, "VOD platform {$code} が defaults に存在する" );
@@ -202,8 +220,10 @@ final class PlatformConfigTest extends TestCase {
 			// トラッキング ID はサイトごとに違うため、汎用プラグインの既定には入れない。
 			$this->assertSame( '', $by_code[ $code ]->linkTemplate, "{$code} の linkTemplate は空" );
 		}
-		$this->assertArrayNotHasKey( 'netflix', $by_code );
-		$this->assertArrayNotHasKey( 'danime', $by_code );
+		// アフィリエイトの無いサービスは Netflix だけ。ほかは作品単位か入会ページのアフィリエイトがある。
+		foreach ( $by_code as $code => $def ) {
+			$this->assertSame( 'netflix' !== $code, $def->affiliate, "{$code} の affiliate" );
+		}
 
 		// Prime Video は Amazon Creators API で自動取得に切り替えられる（v4.6.0）。手動のまま始める。
 		$this->assertSame( 'amazon-creators', $by_code['prime-video']->eligibleProvider );

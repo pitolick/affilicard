@@ -166,4 +166,57 @@ final class CardRendererTrackingTest extends TestCase {
 			$html
 		);
 	}
+
+	public function test_アフィリエイトリンクのCTAはlink属性がaffiliateでsponsoredを付ける(): void {
+		$html = ( new CardRenderer() )->render( $this->product(), array( $this->store() ) );
+
+		$this->assertStringContainsString( 'data-affilicard-link="affiliate"', $html );
+		$this->assertStringContainsString( 'rel="nofollow sponsored noopener"', $html );
+	}
+
+	public function test_アフィリエイトの無いサービスの作品ページはdirectでsponsoredを付けない(): void {
+		$store   = new PlatformDefinition( 'example-store', 'サンプルストア', 'manual', 1, true, array( 'generic' ), 'ストアで見る', '#2563eb', '#ffffff', affiliate: false );
+		$product = $this->product(
+			array(
+				'listings' => array(
+					array(
+						'platform' => 'example-store',
+						'enabled'  => true,
+						'offers'   => array( array( 'regular_url' => 'https://store.example/title/1' ) ),
+					),
+				),
+			)
+		);
+		$html    = ( new CardRenderer() )->render( $product, array( $store ) );
+
+		$this->assertStringContainsString( 'href="https://store.example/title/1"', $html );
+		$this->assertStringContainsString( 'data-affilicard-link="direct"', $html );
+		$this->assertStringContainsString( 'rel="nofollow noopener"', $html );
+		$this->assertStringNotContainsString( 'sponsored', $html );
+	}
+
+	public function test_アフィリエイトのあるサービスの作品ページはfallbackでsponsoredを付けない(): void {
+		$product = $this->product(
+			array(
+				'listings' => array(
+					array(
+						'platform' => 'example-store',
+						'enabled'  => true,
+						'offers'   => array( array( 'regular_url' => 'https://store.example/title/1' ) ),
+					),
+				),
+			)
+		);
+		$html    = ( new CardRenderer() )->render( $product, array( $this->store() ) );
+
+		$this->assertStringContainsString( 'data-affilicard-link="fallback"', $html );
+		$this->assertStringContainsString( 'rel="nofollow noopener"', $html );
+	}
+
+	public function test_カードの外枠にはlink属性を付けない(): void {
+		$html = ( new CardRenderer() )->render( $this->product(), array( $this->store() ) );
+
+		// link はストアごとの属性なので CTA にだけ付く（1 回だけ）。
+		$this->assertSame( 1, substr_count( $html, 'data-affilicard-link=' ) );
+	}
 }

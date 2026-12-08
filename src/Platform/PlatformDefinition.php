@@ -25,6 +25,9 @@ final class PlatformDefinition {
 	 * @param list<string> $applicableTypes 適用可能な商品タイプコード（例: ['ebook'], ['generic', 'ebook']）
 	 * @param string       $linkTemplate    アフィリエイトリンクの組み立て方（空＝使わない）。{@see self::applyLinkTemplate()}
 	 * @param list<string> $linkHosts       テンプレートを適用してよい作品 URL のホスト（空＝使わない）
+	 * @param bool         $affiliate       アフィリエイトのあるサービスか。false（Netflix など提携の無いサービス）なら、
+	 *                                      作品ページへのリンクをフォールバックとして警告しない。
+	 *                                      カードの見た目は変えない（{@see \Affilicard\Pricing\OfferUrl::linkKind()}）
 	 */
 	public function __construct(
 		public readonly string $code,
@@ -39,7 +42,8 @@ final class PlatformDefinition {
 		public readonly string $eligibleProvider = '',
 		public readonly int $priceTtlHours = 24,
 		public readonly string $linkTemplate = '',
-		public readonly array $linkHosts = array()
+		public readonly array $linkHosts = array(),
+		public readonly bool $affiliate = true
 	) {
 		if ( '' === $this->code ) {
 			throw new InvalidArgumentException( 'PlatformDefinition: code must not be empty.' );
@@ -64,6 +68,7 @@ final class PlatformDefinition {
 			'priceTtlHours'    => $this->priceTtlHours,
 			'linkTemplate'     => $this->linkTemplate,
 			'linkHosts'        => $this->linkHosts,
+			'affiliate'        => $this->affiliate,
 		);
 	}
 
@@ -202,6 +207,16 @@ final class PlatformDefinition {
 	}
 
 	/**
+	 * 真偽値として読む。文字列の `'false'` / `'0'` / `''` は false（REST やフォームから文字列で届いても取り違えない）。
+	 */
+	private static function toBool( mixed $value ): bool {
+		if ( is_string( $value ) ) {
+			return ! in_array( strtolower( trim( $value ) ), array( '', '0', 'false', 'no', 'off' ), true );
+		}
+		return (bool) $value;
+	}
+
+	/**
 	 * 配列から PlatformDefinition を生成する。
 	 *
 	 * 欠損キーは妥当なデフォルトで補完する。空 code は例外。
@@ -242,7 +257,9 @@ final class PlatformDefinition {
 			isset( $data['eligibleProvider'] ) ? (string) $data['eligibleProvider'] : '',
 			$price_ttl,
 			self::normaliseLinkTemplate( $data['linkTemplate'] ?? '' ),
-			self::normaliseLinkHosts( $data['linkHosts'] ?? array() )
+			self::normaliseLinkHosts( $data['linkHosts'] ?? array() ),
+			// 欠損は「アフィリエイトあり」（この設定より前に保存したプラットフォームは、すべて提携ありの前提）。
+			isset( $data['affiliate'] ) ? self::toBool( $data['affiliate'] ) : true
 		);
 	}
 }

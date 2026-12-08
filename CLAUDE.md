@@ -135,7 +135,7 @@ affilicard/
 
 ### URL フォールバック
 
-全タイプ共通で `affiliate_url` → プラットフォームの `linkTemplate` で `regular_url` から組み立てた URL（`linkHosts` に一致するときだけ）→ `regular_url` の順（判定は `Pricing\OfferUrl` 1 箇所）。どれも無ければ CTA 非表示。`regular_url` に落ちたときは admin 可視化（CPT 一覧 + ダッシュボードウィジェット）。
+全タイプ共通で `affiliate_url` → プラットフォームの `linkTemplate` で `regular_url` から組み立てた URL（`linkHosts` に一致するときだけ）→ `regular_url` の順（判定は `Pricing\OfferUrl` 1 箇所）。どれも無ければ CTA 非表示。`regular_url` に落ちたときは admin 可視化（CPT 一覧 + ダッシュボードウィジェット）。ただしプラットフォームが「アフィリエイトなし」（`PlatformDefinition::$affiliate` が false）なら警告しない。リンクの種類（`affiliate` / `direct` / `fallback`）は `OfferUrl::linkKind()` が決め、`rel` の `sponsored`（`affiliate` のときだけ）と計測の `data-affilicard-link` もそれに従う。
 
 ### Credentials 部分更新 (PATCH 的)
 
