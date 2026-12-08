@@ -504,6 +504,27 @@ $p_vod_fallback = $repo->save(
 	)
 );
 
+// アフィリエイトの無いサービス・入会ページ型のサービスも載せる作品（#198）。
+// - Disney+ : 入会ページにしかアフィリエイトリンクを作れない型。regular_url に作品ページ、affiliate_url に
+//             入会ページのアフィリエイトリンク（架空）を入れる → CTA は入会ページ、rel に sponsored が付く
+// - Netflix : アフィリエイトの無いサービス（既定で「アフィリエイトなし」）。作品ページがそのままリンク先で、
+//             管理画面ではフォールバックとして警告しない。rel に sponsored を付けない
+// カードの見た目はアフィリエイトのあるサービスと変わらない。
+$p_vod_no_affiliate = $repo->save(
+	array(
+		'title'        => 'サンプル映画（提携のないサービスでも配信）',
+		'status'       => 'publish',
+		'product_type' => 'vod',
+		'stock_status' => 'available',
+		'listings'     => array(
+			$vod_listing( 'hulu', 'https://www.hulu.jp/the-no-affiliate', '見放題' ),
+			$vod_listing( 'disney-plus', 'https://www.disneyplus.com/ja-jp/browse/entity-demo0004', '見放題', 'https://asp.example.test/click?pid=DEMO-DISNEY' ),
+			$vod_listing( 'netflix', 'https://www.netflix.com/title/00000004', '見放題' ),
+		),
+		'extras'       => $vod_extras( '架空 監督', '架空 俳優', '2025', 'サンプル配給' ),
+	)
+);
+
 // バージョン違い（字幕版・吹替版・ディレクターズカット版）が別の商品ページになっている作品。
 // 購入リンクの variant_label が違うものは、同じストアの中で 1 行ずつ並ぶ（v4.3.0）。
 // 字幕版には「代わりのリンク」（同じバージョン・表示順が後ろ）も持たせ、1 件だけが出ることを確かめる。
@@ -609,6 +630,7 @@ $set_demo_cover( (int) $p_vod_all, 'THE DEMONSTRATION', '#1d2b53', 'square' );
 $set_demo_cover( (int) $p_vod_variants, 'THE VERSIONS', '#008751', 'square' );
 $set_demo_cover( (int) $p_vod_single, 'ANIME MOVIE', '#7e2553', 'square' );
 $set_demo_cover( (int) $p_vod_fallback, 'FALLBACK', '#5f574f', 'square' );
+$set_demo_cover( (int) $p_vod_no_affiliate, 'NO AFFILIATE', '#29adff', 'square' );
 
 // 本文のテキストリンク（書式「affilicard リンク」。#228）。保存される形と同じ HTML を段落に入れる。
 // href は予備の URL（affilicard を止めたときに残るリンク）。表示のときに商品の今の URL へ差し替わる。
@@ -642,6 +664,9 @@ $content = implode(
 		$block( $p_vod_single ),
 		'<!-- wp:paragraph --><p>対照：テンプレートも上書きも無い購入リンク（作品ページの URL がそのままリンク先になり、管理画面ではフォールバックとして警告が出ます）。</p><!-- /wp:paragraph -->',
 		$block( $p_vod_fallback ),
+		'<!-- wp:heading {"level":3} --><h3>アフィリエイトの無いサービス・入会ページ型のサービス</h3><!-- /wp:heading -->',
+		'<!-- wp:paragraph --><p>配信していると確かめられたサービスは、アフィリエイトの有無に関係なく載せます。Disney+ は入会ページにしかアフィリエイトリンクを作れないため、ボタンのリンク先は入会ページ（架空の URL）です。Netflix はアフィリエイトの無いサービス（設定「アフィリエイトなし」）で、作品ページがそのままリンク先になります。見た目は Hulu（リンクテンプレート）と変わりません。違いは内部の扱いだけで、Netflix のボタンには rel="sponsored" が付かず、管理画面でもフォールバックとして警告しません。計測用の data-affilicard-link は Hulu・Disney+ が affiliate、Netflix が direct です。</p><!-- /wp:paragraph -->',
+		$block( $p_vod_no_affiliate ),
 		'<!-- wp:heading {"level":3} --><h3>提供形態は動画配信だけ（対照）</h3><!-- /wp:heading -->',
 		'<!-- wp:paragraph --><p>提供形態（見放題・レンタルなど）は商品タイプ「動画配信」だけが使う項目です。上の動画配信のカードには出ていますが、同じ「見放題」を購入リンクに入れた電子書籍の商品（下）では出ません。商品編集画面でも、動画配信以外では入力欄が出ません（値が残っているときだけ、消せるように出ます）。</p><!-- /wp:paragraph -->',
 		$block( $p_ebook_plan ),

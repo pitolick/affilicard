@@ -52,3 +52,14 @@ export function canApplyLinkTemplate(platform, url) {
 		(candidate) => host === candidate || host.endsWith(`.${candidate}`)
 	);
 }
+
+/**
+ * アフィリエイトのあるサービスか（PHP の PlatformDefinition::$affiliate と同じ。欠損は true）。
+ * false のサービスの作品ページへのリンクはフォールバックではない（PHP の OfferUrl::linkKind() が `direct`）。
+ *
+ * @param {Object|null|undefined} platform プラットフォーム定義
+ * @return {boolean} アフィリエイトのあるサービスなら true
+ */
+export function isAffiliatePlatform(platform) {
+	return platform?.affiliate !== false;
+}

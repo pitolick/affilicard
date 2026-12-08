@@ -118,6 +118,18 @@ export function PlatformEditor({ platform, onChange, initialOpen = false }) {
 				<h4 className="affilicard-platform-editor__subhead">
 					{__('アフィリエイトリンクの組み立て', 'affilicard')}
 				</h4>
+				<ToggleControl
+					label={__(
+						'アフィリエイトなし（提携していないサービス）',
+						'affilicard'
+					)}
+					checked={platform.affiliate === false}
+					onChange={(v) => update({ affiliate: !v })}
+					help={__(
+						'オンにすると、アフィリエイト URL が無い購入リンク（作品ページへのリンク）を「フォールバック中」として警告しません。リンクには rel="sponsored" を付けません。カードの見た目は変わりません。入会ページのアフィリエイト URL を入れた購入リンクは、これまでどおりアフィリエイトリンクとして扱います。',
+						'affilicard'
+					)}
+				/>
 				<TextControl
 					label={__('リンクテンプレート', 'affilicard')}
 					value={platform.linkTemplate ?? ''}

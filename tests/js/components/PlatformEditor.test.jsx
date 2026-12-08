@@ -562,4 +562,42 @@ describe( 'PlatformEditor', () => {
 			).not.toBeDisabled();
 		} );
 	} );
+
+	test( '「アフィリエイトなし」をオンにすると affiliate: false を渡す', () => {
+		const onChange = jest.fn();
+		render(
+			<PlatformEditor
+				platform={ basePlatform }
+				onChange={ onChange }
+				initialOpen
+			/>
+		);
+		const toggle = screen.getByLabelText(
+			'アフィリエイトなし（提携していないサービス）'
+		);
+		expect( toggle ).not.toBeChecked();
+		fireEvent.click( toggle );
+		expect( onChange ).toHaveBeenCalledWith(
+			expect.objectContaining( { code: 'dmm', affiliate: false } )
+		);
+	} );
+
+	test( 'affiliate: false のプラットフォームはトグルがオンで、オフにすると affiliate: true を渡す', () => {
+		const onChange = jest.fn();
+		render(
+			<PlatformEditor
+				platform={ { ...basePlatform, affiliate: false } }
+				onChange={ onChange }
+				initialOpen
+			/>
+		);
+		const toggle = screen.getByLabelText(
+			'アフィリエイトなし（提携していないサービス）'
+		);
+		expect( toggle ).toBeChecked();
+		fireEvent.click( toggle );
+		expect( onChange ).toHaveBeenCalledWith(
+			expect.objectContaining( { affiliate: true } )
+		);
+	} );
 } );

@@ -205,4 +205,61 @@ final class OfferUrlTest extends TestCase {
 		$this->assertSame( 'https://www.hulu.jp/nny', OfferUrl::ctaHref( $offer ) );
 		$this->assertTrue( OfferUrl::isRegularUrlFallback( $offer ) );
 	}
+
+	private function noAffiliatePlatform(): PlatformDefinition {
+		return new PlatformDefinition( 'netflix', 'Netflix', 'manual', 1, true, array( 'vod' ), '見る', '#e50914', '#ffffff', affiliate: false );
+	}
+
+	private function affiliatePlatform(): PlatformDefinition {
+		return new PlatformDefinition( 'hulu', 'Hulu', 'manual', 1, true, array( 'vod' ), '見る', '#1ce783', '#000000' );
+	}
+
+	public function test_linkKind_アフィリURLがあればaffiliate(): void {
+		$offer = array(
+			'affiliate_url' => 'https://example.test/a?aff=1',
+			'regular_url'   => 'https://example.test/a',
+		);
+
+		$this->assertSame( OfferUrl::LINK_AFFILIATE, OfferUrl::linkKind( $offer ) );
+		$this->assertSame( OfferUrl::LINK_AFFILIATE, OfferUrl::linkKind( $offer, $this->affiliatePlatform() ) );
+	}
+
+	public function test_linkKind_アフィリエイトの無いサービスでも入会ページのアフィリURLならaffiliate(): void {
+		$offer = array(
+			'affiliate_url' => 'https://asp.example.test/signup?id=demo-22',
+			'regular_url'   => 'https://example.test/title/1',
+		);
+
+		$this->assertSame( OfferUrl::LINK_AFFILIATE, OfferUrl::linkKind( $offer, $this->noAffiliatePlatform() ) );
+		$this->assertSame( 'nofollow sponsored noopener', OfferUrl::rel( OfferUrl::linkKind( $offer, $this->noAffiliatePlatform() ) ) );
+	}
+
+	public function test_linkKind_アフィリエイトのあるサービスの作品ページはfallback(): void {
+		$offer = array( 'regular_url' => 'https://example.test/a' );
+
+		$this->assertSame( OfferUrl::LINK_FALLBACK, OfferUrl::linkKind( $offer ) );
+		$this->assertSame( OfferUrl::LINK_FALLBACK, OfferUrl::linkKind( $offer, $this->affiliatePlatform() ) );
+		$this->assertTrue( OfferUrl::isRegularUrlFallback( $offer, $this->affiliatePlatform() ) );
+		// 広告のリンクではないので sponsored を付けない。
+		$this->assertSame( 'nofollow noopener', OfferUrl::rel( OfferUrl::LINK_FALLBACK ) );
+	}
+
+	public function test_linkKind_アフィリエイトの無いサービスの作品ページはdirectでフォールバックと数えない(): void {
+		$offer = array( 'regular_url' => 'https://example.test/a' );
+
+		$this->assertSame( OfferUrl::LINK_DIRECT, OfferUrl::linkKind( $offer, $this->noAffiliatePlatform() ) );
+		$this->assertFalse( OfferUrl::isRegularUrlFallback( $offer, $this->noAffiliatePlatform() ) );
+		$this->assertSame( 'https://example.test/a', OfferUrl::ctaHref( $offer, $this->noAffiliatePlatform() ) );
+		$this->assertSame( 'nofollow noopener', OfferUrl::rel( OfferUrl::LINK_DIRECT ) );
+	}
+
+	public function test_linkKind_出せるURLが無ければ空(): void {
+		$offer = array(
+			'affiliate_url' => 'javascript:alert(1)',
+			'regular_url'   => '',
+		);
+
+		$this->assertSame( '', OfferUrl::linkKind( $offer, $this->noAffiliatePlatform() ) );
+		$this->assertSame( '', OfferUrl::linkKind( $offer ) );
+	}
 }

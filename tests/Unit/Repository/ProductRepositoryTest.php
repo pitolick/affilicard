@@ -1328,6 +1328,44 @@ final class ProductRepositoryTest extends TestCase {
 	}
 
 	/**
+	 * アフィリエイトの無いサービス（affiliate: false）の作品ページはフォールバックと数えない（#198）。
+	 */
+	public function test_アフィリエイトの無いサービスの作品ページはフォールバックではない(): void {
+		WP_Mock::userFunction( 'get_option' )
+			->with( GeneralSettings::OPTION_KEY, array() )
+			->andReturn( array() );
+		WP_Mock::userFunction( 'get_option' )
+			->with( PlatformConfig::OPTION_KEY, array() )
+			->andReturn(
+				array(
+					array(
+						'code'      => 'netflix',
+						'affiliate' => false,
+					),
+				)
+			);
+
+		$listings = array(
+			array(
+				'platform' => 'netflix',
+				'offers'   => array(
+					array(
+						'display_order' => 10,
+						'external_id'   => 'a',
+						'regular_url'   => 'https://example.test/a',
+						'affiliate_url' => '',
+					),
+				),
+			),
+		);
+
+		$method = new ReflectionMethod( ProductRepository::class, 'hasFallbackListing' );
+		$method->setAccessible( true );
+
+		$this->assertFalse( $method->invoke( null, $listings ) );
+	}
+
+	/**
 	 * 先頭 offer に affiliate_url があればフォールバック表示ではない。
 	 */
 	public function test_アフィリURLがある購入リンクが選択されればフォールバックではない(): void {
