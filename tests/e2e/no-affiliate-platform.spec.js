@@ -93,11 +93,17 @@ test.describe( 'アフィリエイトの無いサービス', () => {
 	let originalPlatforms;
 
 	test.beforeEach( async ( { page } ) => {
+		originalPlatforms = undefined;
 		api = await restClient( page );
 		originalPlatforms = await api( 'GET', '/affilicard/v1/platforms' );
 	} );
 
 	test.afterEach( async () => {
+		// 元の一覧を読めなかったとき（テスト本体も走っていない）は戻さない。
+		// platforms 無しで PUT すると、保存済みのプラットフォームが空になる。
+		if ( ! originalPlatforms ) {
+			return;
+		}
 		await api( 'PUT', '/affilicard/v1/platforms', {
 			platforms: originalPlatforms,
 		} );

@@ -510,6 +510,7 @@ $p_vod_fallback = $repo->save(
 // - Netflix : アフィリエイトの無いサービス（既定で「アフィリエイトなし」）。作品ページがそのままリンク先で、
 //             管理画面ではフォールバックとして警告しない。rel に sponsored を付けない
 // カードの見た目はアフィリエイトのあるサービスと変わらない。
+// Disney+・Netflix の作品ページはホストの判定に使わないので、実在のサービスへ飛ばない架空の URL にする。
 $p_vod_no_affiliate = $repo->save(
 	array(
 		'title'        => 'サンプル映画（提携のないサービスでも配信）',
@@ -518,8 +519,8 @@ $p_vod_no_affiliate = $repo->save(
 		'stock_status' => 'available',
 		'listings'     => array(
 			$vod_listing( 'hulu', 'https://www.hulu.jp/the-no-affiliate', '見放題' ),
-			$vod_listing( 'disney-plus', 'https://www.disneyplus.com/ja-jp/browse/entity-demo0004', '見放題', 'https://asp.example.test/click?pid=DEMO-DISNEY' ),
-			$vod_listing( 'netflix', 'https://www.netflix.com/title/00000004', '見放題' ),
+			$vod_listing( 'disney-plus', 'https://disneyplus.example.test/title/demo0004', '見放題', 'https://asp.example.test/click?pid=DEMO-DISNEY' ),
+			$vod_listing( 'netflix', 'https://netflix.example.test/title/demo0004', '見放題' ),
 		),
 		'extras'       => $vod_extras( '架空 監督', '架空 俳優', '2025', 'サンプル配給' ),
 	)
