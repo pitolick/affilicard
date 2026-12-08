@@ -34,6 +34,15 @@ use Affilicard\Util\ScalarField;
  */
 final class OfferUrl {
 
+	/** アフィリエイトリンク（`affiliate_url` かリンクテンプレートで組み立てた URL）を出している。 */
+	public const LINK_AFFILIATE = 'affiliate';
+
+	/** アフィリエイトの無いサービス（{@see PlatformDefinition::$affiliate} が false）の作品ページを出している。 */
+	public const LINK_DIRECT = 'direct';
+
+	/** アフィリエイトのあるサービスなのに、アフィリエイトリンクが無く作品ページを出している（フォールバック）。 */
+	public const LINK_FALLBACK = 'fallback';
+
 	/**
 	 * 購入リンクの href を決める。
 	 *
@@ -56,15 +65,6 @@ final class OfferUrl {
 		}
 		return self::validated( $offer, 'regular_url' );
 	}
-
-	/** アフィリエイトリンク（`affiliate_url` かリンクテンプレートで組み立てた URL）を出している。 */
-	public const LINK_AFFILIATE = 'affiliate';
-
-	/** アフィリエイトの無いサービス（{@see PlatformDefinition::$affiliate} が false）の作品ページを出している。 */
-	public const LINK_DIRECT = 'direct';
-
-	/** アフィリエイトのあるサービスなのに、アフィリエイトリンクが無く作品ページを出している（フォールバック）。 */
-	public const LINK_FALLBACK = 'fallback';
 
 	/**
 	 * {@see self::ctaHref()} が出す URL の種類。出せる URL が 1 つも無ければ空文字。

@@ -126,7 +126,7 @@ export function PlatformEditor({ platform, onChange, initialOpen = false }) {
 					checked={platform.affiliate === false}
 					onChange={(v) => update({ affiliate: !v })}
 					help={__(
-						'オンにすると、アフィリエイト URL が無い購入リンク（作品ページへのリンク）を「フォールバック中」として警告しません。リンクには rel="sponsored" を付けません。カードの見た目は変わりません。入会ページのアフィリエイト URL を入れた購入リンクは、これまでどおりアフィリエイトリンクとして扱います。',
+						'オンにすると、作品ページ（通常 URL）へそのままリンクする購入リンクを「フォールバック中」として警告せず、そのリンクには rel="sponsored" を付けません。カードの見た目は変わりません。アフィリエイト URL を入れた購入リンク（入会ページのリンクなど）と、リンクテンプレートで組み立てたリンクは、オンでもアフィリエイトリンクとして扱い rel="sponsored" を付けます（オンにするサービスでは、ふつうはリンクテンプレートを空にします）。',
 						'affilicard'
 					)}
 				/>

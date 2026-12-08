@@ -175,6 +175,8 @@ describe( 'ListingsEditor', () => {
 		await waitFor( () =>
 			expect( fetchPlatforms ).toHaveBeenCalled()
 		);
+		// 購入リンクが描画されていること（何も出ていないから警告が無い、を防ぐ）。
+		expect( await screen.findByText( 'n1' ) ).toBeInTheDocument();
 		expect(
 			screen.queryByText(
 				/アフィリエイト URL 未設定、通常 URL にフォールバック中/

@@ -57,6 +57,10 @@ Google Tag Manager などの外部ツール側で組み立ててください。
 | `data-affilicard-product-id` | 商品 CPT の投稿 ID |
 | `data-affilicard-product-slug` | 商品 CPT のスラッグ |
 | `data-affilicard-product-title` | 商品タイトル |
+| `data-affilicard-variant` | 購入リンクのバージョン名（例: `字幕版`。無ければ属性ごと省く） |
+| `data-affilicard-link` | リンクの種類。`affiliate`（アフィリエイトリンク）/ `direct`（アフィリエイトの無いサービスの作品ページ）/ `fallback`（アフィリエイトのあるサービスなのに作品ページへ落ちている）。詳しくは「アフィリエイトの無いサービス・入会ページ型のサービスを載せる」 |
+
+本文のテキストリンク（`a.affilicard-link`）にも同じ属性が付きます。
 
 ### カードのルート要素（`.affilicard-card`）
 
@@ -346,7 +350,8 @@ https://example.com/redirect?id=XXXX&url={url_enc}   … リダイレクタで�
 
 - 作品ページへのリンクをフォールバックとして警告しない（一覧の警告列・ダッシュボードの件数・商品編集画面）
 - CTA・テキストリンクの `rel` に `sponsored` を付けない（`nofollow noopener`）
-- 既定（新規インストール時）では Netflix が「アフィリエイトなし」。この設定より前に保存したプラットフォームは「アフィリエイトあり」として扱う
+- 既定（新規インストール時）では Netflix が「アフィリエイトなし」。この設定より前に保存したプラットフォームは「アフィリエイトあり」として扱う（v4.2.0 より前の既定で入った Netflix などは、設定で「アフィリエイトなし」をオンにする）
+- 「アフィリエイトなし」でも、`affiliate_url` を入れた購入リンクと、リンクテンプレートで組み立てたリンクはアフィリエイトリンク（`sponsored` あり）として扱う。オンにするサービスでは、ふつうはリンクテンプレートを空にしておく
 
 #### 入会ページにしかアフィリエイトリンクを作れないサービス（Disney+・ABEMA・dアニメストア・WOWOWオンデマンド など）
 
