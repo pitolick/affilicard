@@ -64,4 +64,23 @@ final class PlatformDefinitionAffiliateTest extends TestCase {
 
 		$this->assertFalse( PlatformDefinition::fromArray( $definition->toArray() )->affiliate );
 	}
+
+	public function test_生存確認の方法は既定でnone(): void {
+		$this->assertSame( 'none', PlatformDefinition::fromArray( array( 'code' => 'hulu' ) )->linkCheck );
+	}
+
+	public function test_生存確認の方法は往復で保たれ知らない値はnoneになる(): void {
+		$definition = new PlatformDefinition( 'disney-plus', 'Disney+', 'manual', 1, true, array( 'vod' ), '見る', '#000000', '#ffffff', linkCheck: 'http_status' );
+
+		$this->assertSame( 'http_status', PlatformDefinition::fromArray( $definition->toArray() )->linkCheck );
+		$this->assertSame(
+			'none',
+			PlatformDefinition::fromArray(
+				array(
+					'code'      => 'x',
+					'linkCheck' => 'crawl',
+				)
+			)->linkCheck
+		);
+	}
 }

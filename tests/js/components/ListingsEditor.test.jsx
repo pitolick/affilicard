@@ -968,6 +968,43 @@ describe( 'ListingsEditor 購入リンク（offers）', () => {
 		expect( screen.getByText( label ) ).toBeInTheDocument();
 	} );
 
+	test( '作品ページが無くなった購入リンクに文言と「表示に戻す」が出て、押すと戻す印を送る（#199）', async () => {
+		const onChange = jest.fn();
+		const offers = [
+			{
+				display_order: 100,
+				regular_url: 'https://example.test/x',
+				link_status: 'gone',
+				link_gone_count: '2',
+				link_checked_at: '2026-12-01T00:00:00Z',
+			},
+		];
+		render(
+			<ListingsEditor
+				listings={ listingWithOffers( offers ) }
+				platforms={ platforms }
+				onChange={ onChange }
+			/>
+		);
+
+		expect(
+			screen.getByText( '作品ページが見つかりません（カードに表示しません）' )
+		).toBeInTheDocument();
+		await userEvent.click(
+			screen.getByRole( 'button', { name: '表示に戻す' } )
+		);
+
+		const sent = onChange.mock.calls.at( -1 )[ 0 ][ 0 ].offers[ 0 ];
+		expect( sent ).toEqual(
+			expect.objectContaining( {
+				link_reset: '1',
+				link_status: '',
+				link_gone_count: '0',
+				link_checked_at: '',
+			} )
+		);
+	} );
+
 	/**
 	 * 取得状態の文言は、翻訳が読み込まれた後でも訳される。
 	 *
@@ -1011,6 +1048,27 @@ describe( 'selectInUseOffer（Affilicard\\Pricing\\OfferSelector::select() と�
 
 	test( '空なら null を返す', () => {
 		expect( selectInUseOffer( [], true ) ).toBeNull();
+	} );
+
+	// OfferSelectorTest の「作品ページが無くなった購入リンク」の 3 ケースと対（#199）。
+	test( '作品ページが無くなった購入リンクは飛ばす', () => {
+		const offers = [
+			{ ...offer( 10, 'gone' ), link_status: 'gone' },
+			offer( 20, 'next' ),
+		];
+		expect( selectInUseOffer( offers, false ).external_id ).toBe( 'next' );
+		expect( selectInUseOffer( offers, true ).external_id ).toBe( 'next' );
+	} );
+
+	test( '全部無くなったら何も選ばない', () => {
+		const offers = [ { ...offer( 10, 'gone' ), link_status: 'gone' } ];
+		expect( selectInUseOffer( offers, false ) ).toBeNull();
+		expect( selectInUseOffers( offers, true ) ).toEqual( [] );
+	} );
+
+	test( '無いと出た回数が閾値未満なら選ぶ', () => {
+		const offers = [ { ...offer( 10, 'pending' ), link_gone_count: '1' } ];
+		expect( selectInUseOffer( offers, false ).external_id ).toBe( 'pending' );
 	} );
 
 	test( '表示順が小さいものを選ぶ', () => {

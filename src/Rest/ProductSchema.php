@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Affilicard\Rest;
 
 use Affilicard\Content\AdultDetection;
+use Affilicard\LinkCheck\LinkStatus;
 use Affilicard\Pricing\FetchStatus;
 use Affilicard\Pricing\LegacyOffer;
 use Affilicard\Pricing\OfferSelector;
@@ -425,34 +426,43 @@ final class ProductSchema {
 			unset( $byKey[ $key ] );
 
 			$byKey[ $key ] = array(
-				'display_order'    => OfferSelector::normaliseOrder( $offer['display_order'] ?? null ),
-				'external_id'      => $externalId,
-				'regular_url'      => $regular,
-				'affiliate_url'    => (string) esc_url_raw( self::stringField( $offer, 'affiliate_url' ) ),
-				'price'            => (string) sanitize_text_field( self::stringField( $offer, 'price' ) ),
+				'display_order'              => OfferSelector::normaliseOrder( $offer['display_order'] ?? null ),
+				'external_id'                => $externalId,
+				'regular_url'                => $regular,
+				'affiliate_url'              => (string) esc_url_raw( self::stringField( $offer, 'affiliate_url' ) ),
+				'price'                      => (string) sanitize_text_field( self::stringField( $offer, 'price' ) ),
 				// 価格が最低価格（ほかにも高い価格がある）か。'1' ならカードで「¥400〜」と出す。
 				// Prime Video のように 1 つの商品に価格が複数返り、どれが何か分からないストアで使う。
-				'price_from'       => '1' === self::stringField( $offer, 'price_from' ) ? '1' : '',
-				'list_price'       => (string) sanitize_text_field( self::stringField( $offer, 'list_price' ) ),
+				'price_from'                 => '1' === self::stringField( $offer, 'price_from' ) ? '1' : '',
+				'list_price'                 => (string) sanitize_text_field( self::stringField( $offer, 'list_price' ) ),
 				// 基準価格の種類を示すラベル（例「過去価格:」）。取り消し線の価格が何と比べた値かを示す。
-				'list_price_label' => (string) sanitize_text_field( self::stringField( $offer, 'list_price_label' ) ),
-				'badge'            => (string) sanitize_text_field( self::stringField( $offer, 'badge' ) ),
+				'list_price_label'           => (string) sanitize_text_field( self::stringField( $offer, 'list_price_label' ) ),
+				'badge'                      => (string) sanitize_text_field( self::stringField( $offer, 'badge' ) ),
 				// 提供形態のラベル（例「見放題」「レンタル」「読み放題」）。価格に依存しないので、
 				// 価格の鮮度に関係なくカードに出す（割引の badge とは別物）。
-				'plan_label'       => (string) sanitize_text_field( self::stringField( $offer, 'plan_label' ) ),
+				'plan_label'                 => (string) sanitize_text_field( self::stringField( $offer, 'plan_label' ) ),
 				// バージョンの名前（例「通常版」「特装版」「字幕版」「吹替版」）。同じ listing の中で
 				// 名前の違う購入リンクは、カードに 1 行ずつ並べる（OfferSelector::selectPerVariant()）。
-				'variant_label'    => (string) sanitize_text_field( self::stringField( $offer, 'variant_label' ) ),
+				'variant_label'              => (string) sanitize_text_field( self::stringField( $offer, 'variant_label' ) ),
 				// 付与ポイント（整数）。数字以外は空にする（カードは数字だけを「◯pt還元」と出す）。
-				'points'           => self::pointsField( $offer ),
+				'points'                     => self::pointsField( $offer ),
 				// ストアの成人向け判定（'1' / '0' / '' ＝未確認）。R18 表示の自動判定に使う。
-				'adult'            => AdultDetection::normalise( $offer['adult'] ?? '' ),
-				'image_url'        => (string) esc_url_raw( self::stringField( $offer, 'image_url' ) ),
-				'search_key'       => (string) sanitize_text_field( self::stringField( $offer, 'search_key' ) ),
-				'fetch_status'     => FetchStatus::normalise( (string) sanitize_key( self::stringField( $offer, 'fetch_status' ) ) ),
-				'last_fetched_at'  => (string) sanitize_text_field( self::stringField( $offer, 'last_fetched_at' ) ),
-				'last_verified_at' => (string) sanitize_text_field( self::stringField( $offer, 'last_verified_at' ) ),
+				'adult'                      => AdultDetection::normalise( $offer['adult'] ?? '' ),
+				'image_url'                  => (string) esc_url_raw( self::stringField( $offer, 'image_url' ) ),
+				'search_key'                 => (string) sanitize_text_field( self::stringField( $offer, 'search_key' ) ),
+				'fetch_status'               => FetchStatus::normalise( (string) sanitize_key( self::stringField( $offer, 'fetch_status' ) ) ),
+				'last_fetched_at'            => (string) sanitize_text_field( self::stringField( $offer, 'last_fetched_at' ) ),
+				'last_verified_at'           => (string) sanitize_text_field( self::stringField( $offer, 'last_verified_at' ) ),
+				// 作品ページの生存確認の結果（#199・LinkStatus）。書くのは確認だけ。運用者・API の保存では
+				// OfferStatusReset::carryLinkStatus() が保存前の値に戻すので、送られた値は使わない。
+				LinkStatus::FIELD_STATUS     => LinkStatus::normaliseStatus( $offer[ LinkStatus::FIELD_STATUS ] ?? '' ),
+				LinkStatus::FIELD_GONE_COUNT => LinkStatus::normaliseCount( $offer[ LinkStatus::FIELD_GONE_COUNT ] ?? '0' ),
+				LinkStatus::FIELD_CHECKED_AT => (string) sanitize_text_field( self::stringField( $offer, LinkStatus::FIELD_CHECKED_AT ) ),
 			);
+			// 「表示に戻す」（生存確認の結果を白紙にする）の依頼。保存の前に OfferStatusReset が読んで消す。
+			if ( LinkStatus::isResetRequested( $offer ) ) {
+				$byKey[ $key ][ LinkStatus::FIELD_RESET ] = '1';
+			}
 		}
 
 		return array_values( $byKey );

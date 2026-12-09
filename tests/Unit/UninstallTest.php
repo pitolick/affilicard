@@ -13,13 +13,24 @@ final class UninstallTest extends TestCase {
 	/** @var list<array{0:string,1:int,2:string,3:mixed,4:bool}> */
 	private array $deletedMeta = array();
 
+	/** @var list<string> wp_unschedule_hook に渡されたフック名。 */
+	private array $unscheduledHooks = array();
+
 	public function setUp(): void {
 		parent::setUp();
 		WP_Mock::setUp();
 		// run() は必ずユーザーメタの一括削除を通る。**捕捉はここでしか行えない**
 		// ——WP_Mock::userFunction() を同じ関数名で再登録しても最初の期待が残り、
 		// 個別テストでの上書きは黙って無視されるため。
-		$this->deletedMeta = array();
+		$this->deletedMeta      = array();
+		$this->unscheduledHooks = array();
+		WP_Mock::userFunction( 'wp_unschedule_hook' )
+			->andReturnUsing(
+				function ( $hook ): int {
+					$this->unscheduledHooks[] = $hook;
+					return 0;
+				}
+			);
 		WP_Mock::userFunction( 'delete_metadata' )
 			->andReturnUsing(
 				function ( $type, $objectId, $key, $value, $deleteAll ): bool {
@@ -111,6 +122,18 @@ final class UninstallTest extends TestCase {
 				$meta_key . ' を全ユーザーぶん消していない'
 			);
 		}
+	}
+
+	public function test_run_はリンクの生存確認のWP_Cronを解除する(): void {
+		$captured = array();
+		$this->mockWpdb( $captured );
+		$this->stubQueueCleanup();
+		WP_Mock::userFunction( 'delete_option' )->andReturn( true );
+		WP_Mock::userFunction( 'get_posts' )->andReturn( array() );
+
+		Uninstall::run();
+
+		$this->assertContains( 'affilicard_link_check', $this->unscheduledHooks );
 	}
 
 	public function test_run_deletes_known_options_and_all_products(): void {

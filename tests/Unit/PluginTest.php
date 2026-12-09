@@ -1136,4 +1136,14 @@ final class PluginTest extends TestCase {
 
 		$this->assertConditionsMet();
 	}
+
+	public function test_onDeactivate_価格更新とリンクの生存確認のWP_Cronを外す(): void {
+		WP_Mock::userFunction( 'wp_unschedule_hook' )->once()->with( 'affilicard_refresh_all' )->andReturn( 1 );
+		WP_Mock::userFunction( 'wp_unschedule_hook' )->once()->with( 'affilicard_refresh_platform' )->andReturn( 1 );
+		WP_Mock::userFunction( 'wp_unschedule_hook' )->once()->with( 'affilicard_link_check' )->andReturn( 1 );
+
+		Plugin::onDeactivate();
+
+		$this->assertConditionsMet();
+	}
 }

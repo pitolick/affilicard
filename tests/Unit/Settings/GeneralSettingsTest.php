@@ -503,4 +503,44 @@ final class GeneralSettingsTest extends TestCase {
 
 		$this->assertFalse( GeneralSettings::isApiLogEnabled() );
 	}
+
+	public function test_リンクの生存確認は既定でOFF_間隔は7日(): void {
+		WP_Mock::userFunction( 'get_option' )->with( GeneralSettings::OPTION_KEY, array() )->andReturn( array() );
+
+		$this->assertFalse( GeneralSettings::isLinkCheckEnabled() );
+		$this->assertSame( 7, GeneralSettings::linkCheckIntervalDays() );
+	}
+
+	public function test_リンクの生存確認の間隔は1から90日に収める(): void {
+		WP_Mock::userFunction( 'get_option' )->with( GeneralSettings::OPTION_KEY, array() )->andReturn( array() );
+		WP_Mock::userFunction( 'update_option' )->andReturn( true );
+
+		$updated = GeneralSettings::update(
+			array(
+				'link_check_enabled'       => 'false',
+				'link_check_interval_days' => 365,
+			)
+		);
+		$this->assertFalse( $updated['link_check_enabled'] );
+		$this->assertSame( 90, $updated['link_check_interval_days'] );
+
+		$updated = GeneralSettings::update(
+			array(
+				'link_check_enabled'       => true,
+				'link_check_interval_days' => 0,
+			)
+		);
+		$this->assertTrue( $updated['link_check_enabled'] );
+		$this->assertSame( 1, $updated['link_check_interval_days'] );
+	}
+
+	public function test_数でない確認の間隔は捨てて今の値を残す(): void {
+		WP_Mock::userFunction( 'get_option' )
+			->with( GeneralSettings::OPTION_KEY, array() )
+			->andReturn( array( 'link_check_interval_days' => 30 ) );
+		WP_Mock::userFunction( 'update_option' )->andReturn( true );
+
+		$updated = GeneralSettings::update( array( 'link_check_interval_days' => 'abc' ) );
+		$this->assertSame( 30, $updated['link_check_interval_days'] );
+	}
 }

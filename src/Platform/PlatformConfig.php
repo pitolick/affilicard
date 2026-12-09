@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Affilicard\Platform;
 
+use Affilicard\LinkCheck\LinkCheckMethod;
+
 /**
  * `affilicard_platforms` オプションを読み書きする。
  *
@@ -209,7 +211,9 @@ final class PlatformConfig {
 				'#01147c',
 				'#ffffff',
 				priceTtlHours: 24,
-				linkHosts: array( 'disneyplus.com' )
+				linkHosts: array( 'disneyplus.com' ),
+				// 無い作品のページに 404 を返す（2026-12-09 に確認。#199）
+				linkCheck: LinkCheckMethod::HTTP_STATUS
 			),
 			new PlatformDefinition(
 				'abema',
@@ -262,7 +266,9 @@ final class PlatformConfig {
 				'#ffffff',
 				priceTtlHours: 24,
 				linkHosts: array( 'netflix.com' ),
-				affiliate: false
+				affiliate: false,
+				// 無い作品のページに 404 を返す（2026-12-09 に確認。#199）
+				linkCheck: LinkCheckMethod::HTTP_STATUS
 			),
 		);
 	}

@@ -430,4 +430,122 @@ final class OfferStatusResetTest extends TestCase {
 		$this->assertSame( FetchStatus::NONE, $got[0]['offers'][0]['fetch_status'] );
 		$this->assertSame( FetchStatus::NONE, $got[0]['offers'][1]['fetch_status'] );
 	}
+
+	/** 作品ページの URL を直したら、前の URL の生存確認の結果（#199）を引き継がない。 */
+	public function test_regular_urlが変わった購入リンクの生存確認の結果を白紙にする(): void {
+		$old                = array(
+			'regular_url'     => 'https://example.test/old',
+			'link_status'     => 'gone',
+			'link_gone_count' => '2',
+			'link_checked_at' => '2026-12-01T00:00:00Z',
+		);
+		$new                = $old;
+		$new['regular_url'] = 'https://example.test/fixed';
+
+		$got = OfferStatusReset::forIdentityChanges(
+			$this->listing( 'disney-plus', $old ),
+			$this->listing( 'disney-plus', $new )
+		);
+
+		$this->assertSame( '', $got[0]['offers'][0]['link_status'] );
+		$this->assertSame( '0', $got[0]['offers'][0]['link_gone_count'] );
+		$this->assertSame( '', $got[0]['offers'][0]['link_checked_at'] );
+	}
+
+	public function test_身元が変わらなければ生存確認の結果を保つ(): void {
+		$offer = array(
+			'regular_url'     => 'https://example.test/a',
+			'link_status'     => 'gone',
+			'link_gone_count' => '2',
+			'link_checked_at' => '2026-12-01T00:00:00Z',
+		);
+
+		$got = OfferStatusReset::forIdentityChanges(
+			$this->listing( 'disney-plus', $offer ),
+			$this->listing( 'disney-plus', $offer )
+		);
+
+		$this->assertSame( 'gone', $got[0]['offers'][0]['link_status'] );
+	}
+
+	/** @return array<string, mixed> */
+	private function checkedOffer( string $externalId, string $url, string $status, string $count, string $at ): array {
+		return array(
+			'external_id'     => $externalId,
+			'regular_url'     => $url,
+			'link_status'     => $status,
+			'link_gone_count' => $count,
+			'link_checked_at' => $at,
+		);
+	}
+
+	/** external_id が身元でも、作品ページの URL を直したら前の URL の結果を引き継がない。 */
+	public function test_external_idが同じでも作品ページのURLが変われば白紙にする(): void {
+		$got = OfferStatusReset::forIdentityChanges(
+			$this->listing( 'disney-plus', $this->checkedOffer( 'X1', 'https://example.test/old', 'gone', '2', '2026-12-01T00:00:00Z' ) ),
+			$this->listing( 'disney-plus', $this->checkedOffer( 'X1', 'https://example.test/fixed', 'gone', '2', '2026-12-01T00:00:00Z' ) )
+		);
+
+		$this->assertSame( '', $got[0]['offers'][0]['link_status'] );
+		$this->assertSame( '0', $got[0]['offers'][0]['link_gone_count'] );
+	}
+
+	/** 画面を開いたあとに確認が書いた結果を、古い画面の保存で戻さない。 */
+	public function test_送られた結果ではなく保存前の結果を使う(): void {
+		$got = OfferStatusReset::forIdentityChanges(
+			$this->listing( 'disney-plus', $this->checkedOffer( '', 'https://example.test/a', '', '0', '2026-12-08T00:00:00Z' ) ),
+			$this->listing( 'disney-plus', $this->checkedOffer( '', 'https://example.test/a', 'gone', '2', '2026-12-01T00:00:00Z' ) )
+		);
+
+		$this->assertSame( '', $got[0]['offers'][0]['link_status'] );
+		$this->assertSame( '2026-12-08T00:00:00Z', $got[0]['offers'][0]['link_checked_at'] );
+	}
+
+	/** 結果を持たずに上書きする外部ツールの保存で、外した購入リンクを戻さない。 */
+	public function test_結果を送らない保存でも外した購入リンクは外したまま(): void {
+		$got = OfferStatusReset::forIdentityChanges(
+			$this->listing( 'disney-plus', $this->checkedOffer( '', 'https://example.test/a', 'gone', '2', '2026-12-01T00:00:00Z' ) ),
+			$this->listing( 'disney-plus', array( 'regular_url' => 'https://example.test/a' ) )
+		);
+
+		$this->assertSame( 'gone', $got[0]['offers'][0]['link_status'] );
+		$this->assertSame( '2', $got[0]['offers'][0]['link_gone_count'] );
+	}
+
+	public function test_表示に戻すは結果を白紙にし印は残さない(): void {
+		$reset               = $this->checkedOffer( '', 'https://example.test/a', 'gone', '2', '2026-12-01T00:00:00Z' );
+		$reset['link_reset'] = '1';
+
+		$got = OfferStatusReset::forIdentityChanges(
+			$this->listing( 'disney-plus', $this->checkedOffer( '', 'https://example.test/a', 'gone', '2', '2026-12-01T00:00:00Z' ) ),
+			$this->listing( 'disney-plus', $reset )
+		);
+
+		$this->assertSame( '', $got[0]['offers'][0]['link_status'] );
+		$this->assertSame( '0', $got[0]['offers'][0]['link_gone_count'] );
+		$this->assertSame( '', $got[0]['offers'][0]['link_checked_at'] );
+		$this->assertArrayNotHasKey( 'link_reset', $got[0]['offers'][0] );
+	}
+
+	/** 新しく足した listing に送られた結果は使わない（結果を書くのは確認だけ）。 */
+	public function test_新しいlistingに送られた結果は白紙にする(): void {
+		$got = OfferStatusReset::forIdentityChanges(
+			array(),
+			$this->listing( 'disney-plus', $this->checkedOffer( '', 'https://example.test/a', 'gone', '2', '2026-12-01T00:00:00Z' ) )
+		);
+
+		$this->assertSame( '', $got[0]['offers'][0]['link_status'] );
+	}
+
+	/** 結果を持たない購入リンクは形を変えない（白紙の値を足さない）。 */
+	public function test_結果を持たない購入リンクには何も足さない(): void {
+		$offer = array( 'regular_url' => 'https://example.test/a' );
+
+		$got = OfferStatusReset::forIdentityChanges(
+			$this->listing( 'disney-plus', $offer ),
+			$this->listing( 'disney-plus', $offer )
+		);
+
+		$this->assertSame( $offer, $got[0]['offers'][0] );
+	}
 }

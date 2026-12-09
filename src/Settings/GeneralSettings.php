@@ -13,41 +13,50 @@ final class GeneralSettings {
 	public const OPTION_KEY = 'affilicard_general';
 
 	public const DEFAULTS = array(
-		'cache_ttl_seconds'      => 86400,
-		'default_product_type'   => 'generic',
+		'cache_ttl_seconds'        => 86400,
+		'default_product_type'     => 'generic',
 		// 既定 ON: 自動更新は本プラグインの中核（価格を規約準拠の 24h 以内に保つ）。新規 install で
 		// 自動取得プロバイダ未設定なら掃引は何も積まず無害（空回りの WP-Cron イベントのみ）。既に
 		// cron_enabled を保存済みのサイトはこの既定変更の影響を受けない（保存値が優先）。
-		'cron_enabled'           => true,
-		'refresh_interval_hours' => 3,
-		'schema_version'         => 2,
-		'queue_paused'           => false,
-		'queue_depth_cap'        => 500,
-		'throttle_overrides'     => array(),
-		'retention_done_hours'   => 24,
-		'retention_failed_days'  => 7,
+		'cron_enabled'             => true,
+		'refresh_interval_hours'   => 3,
+		'schema_version'           => 2,
+		'queue_paused'             => false,
+		'queue_depth_cap'          => 500,
+		'throttle_overrides'       => array(),
+		'retention_done_hours'     => 24,
+		'retention_failed_days'    => 7,
 		// すべてのカードで商品画像を描画しない。
-		'hide_product_images'    => false,
-		'stocktake_enabled'      => true,
-		'stocktake_days'         => 180,
-		'fallback_on_terminal'   => false,
+		'hide_product_images'      => false,
+		'stocktake_enabled'        => true,
+		'stocktake_days'           => 180,
+		'fallback_on_terminal'     => false,
 		// ストアが成人向けと判定した商品のカードを R18 表示（18+ バッジ＋ぼかし）にする。
 		// R18 向けのサイトで使うときは OFF にすれば、商品ごとに外して回らずに済む。
-		'store_adult_r18'        => true,
+		'store_adult_r18'          => true,
 		// API の利用記録（日ごとの呼び出し・429・403 の回数と、上限・利用条件での停止の履歴）を残すか。
 		// OFF にしても今ある記録は消さない（新しく足さないだけ）。消すのは更新キュー画面のボタン。
-		'api_log_enabled'        => true,
+		'api_log_enabled'          => true,
 		// API の利用記録を残す日数（1〜365）。
-		'api_log_retention_days' => 7,
+		'api_log_retention_days'   => 7,
 		// 本文のテキストリンク（affilicard リンク）でどのストアを出すか（#228）。
 		// 空＝カードの並び順で、表示できる最初のストア。platform code を入れるとそのストアを優先する。
-		'text_link_prefer'       => '',
+		'text_link_prefer'         => '',
 		// 優先するストアで出せないとき、カードの並び順で次のストアに切り替えるか（優先が空なら使わない）。
-		'text_link_fallback'     => true,
+		'text_link_fallback'       => true,
+		// 手入力の購入リンクの作品ページが今もあるかを定期的に確かめる（#199）。新しく入れたサイトでは OFF。
+		// 確かめる方法はプラットフォームごと（linkCheck）。無くなった購入リンクはカードに出さない。
+		'link_check_enabled'       => false,
+		// 同じ購入リンクを確かめ直す間隔（日。1〜90）。
+		'link_check_interval_days' => 7,
 	);
 
 	private const MIN_TTL = 60;
 	private const MAX_TTL = 2592000;
+
+	/** リンクの生存確認の間隔（日）の範囲。 */
+	public const LINK_CHECK_INTERVAL_MIN = 1;
+	public const LINK_CHECK_INTERVAL_MAX = 90;
 
 	/** API の利用記録を残す日数の範囲。 */
 	public const API_LOG_RETENTION_MIN = 1;
@@ -68,6 +77,18 @@ final class GeneralSettings {
 	public static function isCronEnabled(): bool {
 		$settings = self::get();
 		return ! empty( $settings['cron_enabled'] );
+	}
+
+	/** リンクの生存確認（#199）が ON か。 */
+	public static function isLinkCheckEnabled(): bool {
+		$settings = self::get();
+		return ! empty( $settings['link_check_enabled'] );
+	}
+
+	/** リンクの生存確認の間隔（日）。 */
+	public static function linkCheckIntervalDays(): int {
+		$settings = self::get();
+		return (int) $settings['link_check_interval_days'];
 	}
 
 	public static function refreshIntervalHours(): int {
@@ -237,6 +258,11 @@ final class GeneralSettings {
 			unset( $values['api_log_retention_days'] );
 		}
 
+		// 確認の間隔も同じ。数でない値で既定の 7 日へ戻すと、長くしていた間隔が黙って短くなる。
+		if ( array_key_exists( 'link_check_interval_days', $values ) && ! is_numeric( $values['link_check_interval_days'] ) ) {
+			unset( $values['link_check_interval_days'] );
+		}
+
 		$sanitized = self::sanitize( array_merge( $current, $values ) );
 
 		update_option( self::OPTION_KEY, $sanitized, false );
@@ -328,26 +354,37 @@ final class GeneralSettings {
 			? rest_sanitize_boolean( $values['text_link_fallback'] )
 			: (bool) self::DEFAULTS['text_link_fallback'];
 
+		$link_check_enabled = isset( $values['link_check_enabled'] )
+			? rest_sanitize_boolean( $values['link_check_enabled'] )
+			: (bool) self::DEFAULTS['link_check_enabled'];
+
+		$link_check_interval_days = isset( $values['link_check_interval_days'] ) && is_numeric( $values['link_check_interval_days'] )
+			? (int) $values['link_check_interval_days']
+			: (int) self::DEFAULTS['link_check_interval_days'];
+		$link_check_interval_days = max( self::LINK_CHECK_INTERVAL_MIN, min( self::LINK_CHECK_INTERVAL_MAX, $link_check_interval_days ) );
+
 		return array(
-			'cache_ttl_seconds'      => $ttl,
-			'default_product_type'   => $type,
-			'cron_enabled'           => $cron_enabled,
-			'refresh_interval_hours' => $refresh_interval_hours,
-			'schema_version'         => $schema_version,
-			'queue_paused'           => $queue_paused,
-			'queue_depth_cap'        => $queue_depth_cap,
-			'throttle_overrides'     => $throttle_overrides,
-			'retention_done_hours'   => $retention_done_hours,
-			'retention_failed_days'  => $retention_failed_days,
-			'hide_product_images'    => $hide_product_images,
-			'stocktake_enabled'      => $stocktake_enabled,
-			'stocktake_days'         => $stocktake_days,
-			'fallback_on_terminal'   => $fallback_on_terminal,
-			'store_adult_r18'        => $store_adult_r18,
-			'api_log_enabled'        => $api_log_enabled,
-			'api_log_retention_days' => $api_log_retention_days,
-			'text_link_prefer'       => $text_link_prefer,
-			'text_link_fallback'     => $text_link_fallback,
+			'cache_ttl_seconds'        => $ttl,
+			'default_product_type'     => $type,
+			'cron_enabled'             => $cron_enabled,
+			'refresh_interval_hours'   => $refresh_interval_hours,
+			'schema_version'           => $schema_version,
+			'queue_paused'             => $queue_paused,
+			'queue_depth_cap'          => $queue_depth_cap,
+			'throttle_overrides'       => $throttle_overrides,
+			'retention_done_hours'     => $retention_done_hours,
+			'retention_failed_days'    => $retention_failed_days,
+			'hide_product_images'      => $hide_product_images,
+			'stocktake_enabled'        => $stocktake_enabled,
+			'stocktake_days'           => $stocktake_days,
+			'fallback_on_terminal'     => $fallback_on_terminal,
+			'store_adult_r18'          => $store_adult_r18,
+			'api_log_enabled'          => $api_log_enabled,
+			'api_log_retention_days'   => $api_log_retention_days,
+			'text_link_prefer'         => $text_link_prefer,
+			'text_link_fallback'       => $text_link_fallback,
+			'link_check_enabled'       => $link_check_enabled,
+			'link_check_interval_days' => $link_check_interval_days,
 		);
 	}
 }
