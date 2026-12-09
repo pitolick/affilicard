@@ -69,7 +69,7 @@ final class LinkCheckRunner {
 		}
 
 		// 商品の ID だけを読む（数百件ほどの想定。本文や meta は 1 件ずつ必要な分だけ読む）。
-		$ids    = get_posts(
+		$ids                       = get_posts(
 			array(
 				'post_type'      => ProductPostType::POST_TYPE,
 				'post_status'    => 'publish',
@@ -80,31 +80,40 @@ final class LinkCheckRunner {
 				'no_found_rows'  => true,
 			)
 		);
-		$ids    = is_array( $ids ) ? array_map( 'intval', $ids ) : array();
-		$cursor = (int) get_option( self::CURSOR_OPTION, 0 );
+		$ids                       = is_array( $ids ) ? array_map( 'intval', $ids ) : array();
+		[ $startPost, $startSkip ] = self::readCursor();
 
 		$probed   = 0;
 		$interval = GeneralSettings::linkCheckIntervalDays() * self::DAY;
-		$next     = 0;
+		$next     = array( 0, 0 );
 		foreach ( $ids as $postId ) {
-			if ( $postId <= $cursor ) {
+			if ( $postId < $startPost ) {
 				continue;
 			}
-			$budget                = self::MAX_PROBES_PER_RUN - $probed;
-			[ $count, $completed ] = $this->checkProduct( $postId, $platforms, $now, $interval, $budget );
-			$probed               += $count;
-			if ( ! $completed ) {
-				// 商品の途中で上限に届いた。次はこの商品から続ける（確かめ済みの購入リンクは間隔で飛ばされる）。
-				$next = $postId - 1;
+			$skip                = $postId === $startPost ? $startSkip : 0;
+			$budget              = self::MAX_PROBES_PER_RUN - $probed;
+			[ $count, $stopped ] = $this->checkProduct( $postId, $platforms, $now, $interval, $budget, $skip );
+			$probed             += $count;
+			if ( null !== $stopped ) {
+				// 商品の途中で上限に届いた。次はこの商品の、確かめていない購入リンクから続ける
+				// （先頭から数え直すと、購入リンクの多い商品で先頭の分だけを確かめ続けて先へ進めない）。
+				$next = array( $postId, $stopped );
 				break;
 			}
 			if ( $probed >= self::MAX_PROBES_PER_RUN ) {
-				$next = $postId;
+				$next = array( $postId + 1, 0 );
 				break;
 			}
 		}
 		// 最後まで回ったら先頭へ戻る。
-		update_option( self::CURSOR_OPTION, max( 0, $next ), false );
+		update_option(
+			self::CURSOR_OPTION,
+			array(
+				'post'   => $next[0],
+				'offset' => $next[1],
+			),
+			false
+		);
 
 		return $probed;
 	}
@@ -112,11 +121,15 @@ final class LinkCheckRunner {
 	/**
 	 * 1 商品の対象の購入リンクを確かめる。
 	 *
+	 * 購入リンクは「確かめられる作品ページを持つもの」を先頭から数え、`$skip` 件目までは前の実行で
+	 * 見たものとして飛ばす。
+	 *
 	 * @param array<string, PlatformDefinition> $platforms
-	 * @return array{0: int, 1: bool} 確かめた件数と、商品の最後まで見たか。
+	 * @return array{0: int, 1: int|null} 確かめた件数と、上限で止まった位置（数えた購入リンクの件数。最後まで見たら null）。
 	 */
-	private function checkProduct( int $postId, array $platforms, int $now, int $interval, int $budget ): array {
-		$probed = 0;
+	private function checkProduct( int $postId, array $platforms, int $now, int $interval, int $budget, int $skip ): array {
+		$probed   = 0;
+		$position = 0;
 		foreach ( ProductRepository::listingsMeta( $postId ) as $listing ) {
 			if ( ! is_array( $listing ) ) {
 				continue;
@@ -131,11 +144,15 @@ final class LinkCheckRunner {
 					continue;
 				}
 				$url = trim( ScalarField::string( $offer, 'regular_url' ) );
-				if ( ! LinkProbe::isCheckable( $url, $platform->linkHosts ) || ! self::isDue( $offer, $now, $interval ) ) {
+				if ( ! LinkProbe::isCheckable( $url, $platform->linkHosts ) ) {
+					continue;
+				}
+				++$position;
+				if ( $position <= $skip || ! self::isDue( $offer, $now, $interval ) ) {
 					continue;
 				}
 				if ( $probed >= $budget ) {
-					return array( $probed, false );
+					return array( $probed, $position - 1 );
 				}
 				$result = (string) ( $this->probe )( $url, $platform->linkHosts, $platform->linkCheck );
 				++$probed;
@@ -143,7 +160,20 @@ final class LinkCheckRunner {
 				$this->repository->updateListingOffer( $postId, $code, $patch, OfferIdentity::of( $offer ) );
 			}
 		}
-		return array( $probed, true );
+		return array( $probed, null );
+	}
+
+	/**
+	 * 続きの位置（商品 ID・その商品の中で飛ばす購入リンクの数）。読めなければ先頭から。
+	 *
+	 * @return array{0: int, 1: int}
+	 */
+	private static function readCursor(): array {
+		$raw = get_option( self::CURSOR_OPTION, 0 );
+		if ( is_array( $raw ) ) {
+			return array( max( 0, (int) ( $raw['post'] ?? 0 ) ), max( 0, (int) ( $raw['offset'] ?? 0 ) ) );
+		}
+		return array( 0, 0 );
 	}
 
 	/**

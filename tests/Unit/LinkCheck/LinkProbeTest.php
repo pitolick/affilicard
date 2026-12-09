@@ -128,4 +128,50 @@ final class LinkProbeTest extends TestCase {
 		$this->assertSame( LinkProbe::UNKNOWN, LinkProbe::probe( 'https://www.disneyplus.com/a', self::HOSTS, LinkCheckMethod::NONE ) );
 		$this->assertSame( array(), $this->requests );
 	}
+
+	public function test_対象ドメインに別のサービスが並んでいても、そちらへの転送は追わない(): void {
+		$this->respond(
+			array(
+				array(
+					'code'    => 302,
+					'headers' => array( 'location' => 'https://www.other.example.test/a' ),
+				),
+			)
+		);
+		$this->assertSame( LinkProbe::UNKNOWN, LinkProbe::probe( 'https://www.disneyplus.com/a', array( 'disneyplus.com', 'other.example.test' ) ) );
+		$this->assertCount( 1, $this->requests );
+	}
+
+	public function test_同じ対象ドメインのサブドメインどうしの転送は追う(): void {
+		$this->respond(
+			array(
+				array(
+					'code'    => 301,
+					'headers' => array( 'location' => 'https://apps.disneyplus.com/b' ),
+				),
+				array( 'code' => 200 ),
+			)
+		);
+		$this->assertSame( LinkProbe::ALIVE, LinkProbe::probe( 'https://www.disneyplus.com/a', self::HOSTS ) );
+	}
+
+	/**
+	 * @dataProvider relativeLocations
+	 */
+	public function test_resolve_相対の転送先を解決する( string $base, string $location, string $expected ): void {
+		$this->assertSame( $expected, LinkProbe::resolve( $base, $location ) );
+	}
+
+	/** @return array<string, array{0: string, 1: string, 2: string}> */
+	public static function relativeLocations(): array {
+		return array(
+			'ルート相対はポートを保つ' => array( 'https://example.test:8443/a', '/b', 'https://example.test:8443/b' ),
+			'パス相対'         => array( 'https://example.test/catalog/a', '../works/b', 'https://example.test/works/b' ),
+			'同じ階層'         => array( 'https://example.test/catalog/a', 'b?x=1', 'https://example.test/catalog/b?x=1' ),
+			'クエリだけ'        => array( 'https://example.test/catalog/a?y=2', '?x=1', 'https://example.test/catalog/a?x=1' ),
+			'スキーム相対'       => array( 'https://example.test/a', '//www.example.test/b', 'https://www.example.test/b' ),
+			'絶対 URL はそのまま' => array( 'https://example.test/a', 'https://www.example.test/b#top', 'https://www.example.test/b' ),
+			'上がりすぎは根で止める'  => array( 'https://example.test/a', '../../b', 'https://example.test/b' ),
+		);
+	}
 }

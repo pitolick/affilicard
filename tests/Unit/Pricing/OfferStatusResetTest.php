@@ -548,4 +548,36 @@ final class OfferStatusResetTest extends TestCase {
 
 		$this->assertSame( $offer, $got[0]['offers'][0] );
 	}
+
+	/** flat な（v3 以前の形の）保存でも、保存前の結果を引き継ぐ。 */
+	public function test_flatな保存でも外した購入リンクは外したまま(): void {
+		$got = OfferStatusReset::forIdentityChanges(
+			$this->listing( 'disney-plus', $this->checkedOffer( '', 'https://example.test/a', 'gone', '2', '2026-12-01T00:00:00Z' ) ),
+			array(
+				array(
+					'platform'    => 'disney-plus',
+					'regular_url' => 'https://example.test/a',
+				),
+			)
+		);
+
+		$this->assertSame( 'gone', $got[0]['offers'][0]['link_status'] );
+		$this->assertSame( 'https://example.test/a', $got[0]['offers'][0]['regular_url'] );
+	}
+
+	/** flat で URL を直したときは、これまでどおり flat のまま（結果は持たない）。 */
+	public function test_flatでURLを直したら形を変えない(): void {
+		$incoming = array(
+			array(
+				'platform'    => 'disney-plus',
+				'regular_url' => 'https://example.test/fixed',
+			),
+		);
+		$got      = OfferStatusReset::forIdentityChanges(
+			$this->listing( 'disney-plus', $this->checkedOffer( '', 'https://example.test/a', 'gone', '2', '2026-12-01T00:00:00Z' ) ),
+			$incoming
+		);
+
+		$this->assertArrayNotHasKey( 'offers', $got[0] );
+	}
 }

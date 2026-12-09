@@ -115,6 +115,21 @@ final class ListingsEditFilterTest extends TestCase {
 		$this->assertSame( $incoming, $meta[ ProductPostType::META_LISTINGS ] );
 	}
 
+	/** 新規作成でも、送られた生存確認の結果（#199）は捨てる（書くのは確認だけ）。 */
+	public function test_新規作成で送られた生存確認の結果は捨てる(): void {
+		$offer                    = $this->offer( 'rk-new' );
+		$offer['link_status']     = 'gone';
+		$offer['link_gone_count'] = '2';
+		$request                  = $this->request( $this->listings( $offer ) );
+
+		ListingsEditFilter::resetEditedOfferStatus( (object) array( 'post_title' => 'A' ), $request );
+
+		$saved = $request->get_param( 'meta' )[ ProductPostType::META_LISTINGS ][0]['offers'][0];
+		$this->assertSame( '', $saved['link_status'] );
+		$this->assertSame( '0', $saved['link_gone_count'] );
+		$this->assertSame( FetchStatus::TERMINAL, $saved['fetch_status'] );
+	}
+
 	/** listings を送らない保存（本文だけの更新など）では meta を作らない。 */
 	public function test_listingsを送らない保存ではmetaを触らない(): void {
 		$this->storedListings = $this->listings( $this->offer( 'rk-1' ) );

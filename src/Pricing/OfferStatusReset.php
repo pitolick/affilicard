@@ -243,7 +243,7 @@ final class OfferStatusReset {
 	 *   確かめたものなので、身元が `external_id` で変わらなくても URL が変われば引き継がない
 	 * - 「表示に戻す」（`link_reset`）が付いていれば白紙にする。印そのものは保存しない
 	 *
-	 * flat な（offers を持たない）listing は結果を持たないので触らない（保存時に白紙で畳まれる）。
+	 * flat な（offers を持たない）listing は、保存前に結果を持っていた購入リンクのときだけ offers[] の形にして引き継ぐ。
 	 *
 	 * @param array<int, mixed> $stored
 	 * @param array<int, mixed> $incoming
@@ -264,12 +264,26 @@ final class OfferStatusReset {
 		}
 
 		foreach ( $incoming as $index => $listing ) {
-			if ( ! is_array( $listing ) || ! isset( $listing['offers'] ) || ! is_array( $listing['offers'] ) ) {
+			if ( ! is_array( $listing ) ) {
 				continue;
 			}
 			$platform = ScalarField::string( $listing, 'platform' );
-			$offers   = $listing['offers'];
-			$changed  = false;
+			if ( ! isset( $listing['offers'] ) || ! is_array( $listing['offers'] ) ) {
+				// flat な（v3 以前の形の）listing。保存時に結果を持たない offers[0] へ畳まれるので、
+				// 保存前に結果を持っていた購入リンクなら、ここで offers[] の形にして結果を引き継ぐ
+				// （そうしないと flat で保存しただけで外した購入リンクが戻る）。
+				$folded = LegacyOffer::offersWithFallback( $listing );
+				if ( 1 !== count( $folded ) || ! is_array( $folded[0] ) ) {
+					continue;
+				}
+				$previous = $known[ $platform ][ OfferIdentity::of( $folded[0] ) ] ?? null;
+				if ( ! is_array( $previous ) || self::emptyLinkStatus() === self::linkStatusOf( $previous ) ) {
+					continue;
+				}
+				$listing['offers'] = $folded;
+			}
+			$offers  = $listing['offers'];
+			$changed = false;
 			foreach ( $offers as $offerIndex => $offer ) {
 				if ( ! is_array( $offer ) ) {
 					continue;
@@ -295,7 +309,7 @@ final class OfferStatusReset {
 					$changed               = true;
 				}
 			}
-			if ( $changed ) {
+			if ( $changed || ! isset( $incoming[ $index ]['offers'] ) ) {
 				$incoming[ $index ]['offers'] = $offers;
 			}
 		}

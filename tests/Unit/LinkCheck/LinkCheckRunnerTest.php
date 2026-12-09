@@ -231,13 +231,25 @@ final class LinkCheckRunnerTest extends TestCase {
 		}
 
 		$this->assertSame( $max, $this->runner()->run( self::NOW ) );
-		$this->assertSame( $max, $this->options[ LinkCheckRunner::CURSOR_OPTION ] );
+		$this->assertSame(
+			array(
+				'post'   => $max + 1,
+				'offset' => 0,
+			),
+			$this->options[ LinkCheckRunner::CURSOR_OPTION ]
+		);
 
 		$this->probed = array();
 		$this->assertSame( 5, $this->runner()->run( self::NOW ) );
 		$this->assertSame( 'https://www.disneyplus.com/x' . ( $max + 1 ), $this->probed[0] );
 		// 最後まで回ったので先頭へ戻る。
-		$this->assertSame( 0, $this->options[ LinkCheckRunner::CURSOR_OPTION ] );
+		$this->assertSame(
+			array(
+				'post'   => 0,
+				'offset' => 0,
+			),
+			$this->options[ LinkCheckRunner::CURSOR_OPTION ]
+		);
 	}
 
 	public function test_商品の途中で上限に届いたらその商品から続ける(): void {
@@ -254,6 +266,21 @@ final class LinkCheckRunnerTest extends TestCase {
 		);
 
 		$this->assertSame( $max, $this->runner()->run( self::NOW ) );
-		$this->assertSame( 6, $this->options[ LinkCheckRunner::CURSOR_OPTION ] );
+		$this->assertSame(
+			array(
+				'post'   => 7,
+				'offset' => $max,
+			),
+			$this->options[ LinkCheckRunner::CURSOR_OPTION ]
+		);
+
+		// 次は確かめていない残りの 2 件から。確かめ済みの先頭の期限が来ていても（結果を書いていない
+		// このテストでは毎回期限が来ている）、先頭へ戻らない。
+		$this->probed = array();
+		$this->assertSame( 2, $this->runner()->run( self::NOW ) );
+		$this->assertSame(
+			array( 'https://www.disneyplus.com/y' . ( $max + 1 ), 'https://www.disneyplus.com/y' . ( $max + 2 ) ),
+			$this->probed
+		);
 	}
 }
