@@ -3474,6 +3474,55 @@ final class ProductRepositoryTest extends TestCase {
 		$this->assertConditionsMet();
 	}
 
+	/**
+	 * リクエスト内のキャッシュに古い値が残っていても、別のリクエストが書いた値で照合する。
+	 * get_post_meta() はキャッシュを模し、wp_cache_delete() のあとだけ DB の値を返す。
+	 */
+	public function test_updateListingOffer_キャッシュが古くても別リクエストの変更を見て書かない(): void {
+		$this->mockLockWpdb( 1 );
+
+		$offer   = static function ( string $url ): array {
+			return array(
+				array(
+					'platform' => 'disney-plus',
+					'offers'   => array(
+						array(
+							'external_id'     => 'X',
+							'regular_url'     => $url,
+							'link_gone_count' => '1',
+						),
+					),
+				),
+			);
+		};
+		$cached  = $offer( 'https://example.test/old' );
+		$stored  = $offer( 'https://example.test/new' );
+		// キャッシュを捨てる（setUp の wp_cache_delete が $this->cacheDeletes に積む）までは古い値。
+		WP_Mock::userFunction( 'get_post_meta' )->andReturnUsing(
+			function () use ( $cached, $stored ) {
+				return in_array( array( 42, 'post_meta' ), $this->cacheDeletes, true ) ? $stored : $cached;
+			}
+		);
+		WP_Mock::userFunction( 'update_post_meta' )->never();
+
+		$ok = ( new ProductRepository() )->updateListingOffer(
+			42,
+			'disney-plus',
+			array(
+				'link_status'     => 'gone',
+				'link_gone_count' => '2',
+			),
+			'external_id:X',
+			array(
+				'regular_url'     => 'https://example.test/old',
+				'link_gone_count' => '1',
+			)
+		);
+
+		$this->assertFalse( $ok );
+		$this->assertConditionsMet();
+	}
+
 	/** 確かめる値が読んだときのままなら書く（値の無いフィールドは空文字と同じに扱う）。 */
 	public function test_updateListingOffer_確かめる値が同じなら書く(): void {
 		$this->mockLockWpdb( 1 );
