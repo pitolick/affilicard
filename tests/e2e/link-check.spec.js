@@ -4,7 +4,7 @@
  * 1. 一般設定で「リンクの生存確認」をオンにして保存すると、間隔と一緒に保存される
  * 2. 作品ページが 2 回続けて 404 を返すと、その購入リンクがカードから外れる
  *    （1 回目のあとはまだ出る。2 回目は 1 日後）
- * 3. 商品編集画面で「表示に戻す」を押して保存すると、カードに戻る
+ * 3. 作品ページが戻れば次の確認で自動で戻る。商品編集画面で「表示に戻す」を押して保存しても戻る
  * 4. 確認が開くのは作品ページだけで、アフィリエイト URL は開かない
  *
  * 外部へは出ない: 確認は wp-cli の中で LinkCheckRunner を呼び、HTTP は pre_http_request で
@@ -31,12 +31,13 @@ function wp(args) {
 }
 
 /**
- * 作品ページを 404 にした状態で、確認を 1 回ぶん走らせる（$days 日後の時刻で）。
+ * 作品ページが code を返す状態で、確認を 1 回ぶん走らせる（$days 日後の時刻で）。
  * 開いた URL は PROBED_OPTION に足していく。
  *
- * @param {number} days 今からの日数（2 回目を 1 日後に確かめ直すため）
+ * @param {number} days 今からの日数（確かめ直しの間隔を越えるため）
+ * @param {number} code 作品ページが返すステータス
  */
-function runLinkCheck(days) {
+function runLinkCheck(days, code = 404) {
 	wp([
 		'eval',
 		[
@@ -44,7 +45,7 @@ function runLinkCheck(days) {
 			`  $probed = get_option( '${PROBED_OPTION}', array() );`,
 			'  $probed[] = $url;',
 			`  update_option( '${PROBED_OPTION}', $probed, false );`,
-			`  $code = str_starts_with( $url, 'https://www.linkcheck.example.test/' ) ? 404 : 200;`,
+			`  $code = str_starts_with( $url, 'https://www.linkcheck.example.test/' ) ? ${code} : 200;`,
 			"  return array( 'headers' => array(), 'body' => '', 'response' => array( 'code' => $code, 'message' => '' ), 'cookies' => array(), 'filename' => null );",
 			'}, 10, 3 );',
 			"delete_option( 'affilicard_link_check_cursor' );",
@@ -203,9 +204,20 @@ test.describe('リンクの生存確認', () => {
 		await page.goto(`/?p=${post.id}`);
 		await expect(cta).toHaveCount(0);
 
+		// 作品ページが戻れば、次の確認（間隔 14 日のあと）で自動でカードに戻る。
+		runLinkCheck(16, 200);
+		await page.goto(`/?p=${post.id}`);
+		await expect(cta).toHaveCount(1);
+
+		// もう一度 2 回続けて 404 にして外す（このあと「表示に戻す」を確かめる）。
+		runLinkCheck(31);
+		runLinkCheck(32);
+		await page.goto(`/?p=${post.id}`);
+		await expect(cta).toHaveCount(0);
+
 		// 4. 開いたのは作品ページだけ。
 		const probed = probedUrls();
-		expect(probed).toEqual([WORK_URL, WORK_URL]);
+		expect(probed).toEqual(Array(5).fill(WORK_URL));
 		expect(probed).not.toContain(AFFILIATE_URL);
 
 		// 3. 商品編集画面で「表示に戻す」→ 保存。
