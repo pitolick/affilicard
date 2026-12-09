@@ -67,6 +67,9 @@ use WP_REST_Request;
  * さらに META_LISTINGS への書き込み自体が
  * {@see \Affilicard\Queue\OfferPromotionTrigger::onListingsSaved()} を起こすため、
  * 実際には次の掃引を待たずその場で再取得が積まれる。
+ *
+ * リンクの生存確認の結果（#199）も同じ窓で古い値に戻りうるが、**古い `link_checked_at` も一緒に
+ * 戻る**。その購入リンクは確かめる時期を過ぎたままなので、次の確認（1 時間ごと）で確かめ直される。
  */
 final class ListingsEditFilter {
 
