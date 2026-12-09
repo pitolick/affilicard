@@ -3481,7 +3481,7 @@ final class ProductRepositoryTest extends TestCase {
 	public function test_updateListingOffer_キャッシュが古くても別リクエストの変更を見て書かない(): void {
 		$this->mockLockWpdb( 1 );
 
-		$offer   = static function ( string $url ): array {
+		$offer  = static function ( string $url ): array {
 			return array(
 				array(
 					'platform' => 'disney-plus',
@@ -3495,8 +3495,8 @@ final class ProductRepositoryTest extends TestCase {
 				),
 			);
 		};
-		$cached  = $offer( 'https://example.test/old' );
-		$stored  = $offer( 'https://example.test/new' );
+		$cached = $offer( 'https://example.test/old' );
+		$stored = $offer( 'https://example.test/new' );
 		// キャッシュを捨てる（setUp の wp_cache_delete が $this->cacheDeletes に積む）までは古い値。
 		WP_Mock::userFunction( 'get_post_meta' )->andReturnUsing(
 			function () use ( $cached, $stored ) {
