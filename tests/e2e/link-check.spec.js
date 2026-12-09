@@ -92,10 +92,13 @@ test.describe('リンクの生存確認', () => {
 	let api;
 	let originalPlatforms;
 	let originalGeneral;
+	// この spec が作った商品・記事。同じ DB で再実行しても残らないよう、後で消す。
+	let createdIds;
 
 	test.beforeEach(async ({ page }) => {
 		originalPlatforms = undefined;
 		originalGeneral = undefined;
+		createdIds = [];
 		api = await restClient(page);
 		originalPlatforms = await api('GET', '/affilicard/v1/platforms');
 		originalGeneral = await api('GET', '/affilicard/v1/settings');
@@ -103,6 +106,10 @@ test.describe('リンクの生存確認', () => {
 	});
 
 	test.afterEach(async () => {
+		// 途中で失敗しても消す（残ると次の実行で古い商品の作品ページまで確かめる）。
+		if (createdIds.length > 0) {
+			wp(['post', 'delete', ...createdIds.map(String), '--force']);
+		}
 		// 読めなかった値は戻さない（platforms 無しで PUT すると一覧が空になる）。
 		if (originalPlatforms) {
 			await api('PUT', '/affilicard/v1/platforms', {
@@ -185,11 +192,13 @@ test.describe('リンクの生存確認', () => {
 				],
 			},
 		});
+		createdIds.push(product.id);
 		const post = await api('POST', '/wp/v2/posts', {
 			title: 'E2E 生存確認の記事',
 			status: 'publish',
 			content: `<!-- wp:affilicard/product-card {"productId":${product.id}} /-->`,
 		});
+		createdIds.push(post.id);
 		const cta = page.locator(
 			`.affilicard-card a.affilicard-card__cta[href="${AFFILIATE_URL}"]`
 		);

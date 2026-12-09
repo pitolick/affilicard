@@ -3418,6 +3418,96 @@ final class ProductRepositoryTest extends TestCase {
 		$this->assertConditionsMet();
 	}
 
+	/** 読んだあとに URL が変わっていたら、身元が同じでも書かない（リンクの生存確認の古い結果）。 */
+	public function test_updateListingOffer_確かめる値が変わっていれば書かずfalseを返す(): void {
+		$this->mockLockWpdb( 1 );
+
+		WP_Mock::userFunction( 'get_post_meta' )
+			->with( 42, ProductPostType::META_LISTINGS, true )
+			->andReturn(
+				array(
+					array(
+						'platform' => 'disney-plus',
+						'offers'   => array(
+							array(
+								'external_id'     => 'X',
+								'regular_url'     => 'https://example.test/new',
+								'link_gone_count' => '0',
+							),
+						),
+					),
+				)
+			);
+		WP_Mock::userFunction( 'update_post_meta' )->never();
+
+		$ok = ( new ProductRepository() )->updateListingOffer(
+			42,
+			'disney-plus',
+			array(
+				'link_status'     => 'gone',
+				'link_gone_count' => '2',
+			),
+			'external_id:X',
+			array(
+				'regular_url'     => 'https://example.test/old',
+				'link_gone_count' => '1',
+			)
+		);
+
+		$this->assertFalse( $ok );
+		$this->assertConditionsMet();
+	}
+
+	/** 確かめる値が読んだときのままなら書く（値の無いフィールドは空文字と同じに扱う）。 */
+	public function test_updateListingOffer_確かめる値が同じなら書く(): void {
+		$this->mockLockWpdb( 1 );
+
+		WP_Mock::userFunction( 'get_post_meta' )
+			->with( 42, ProductPostType::META_LISTINGS, true )
+			->andReturn(
+				array(
+					array(
+						'platform' => 'disney-plus',
+						'offers'   => array(
+							array(
+								'external_id'     => 'X',
+								'regular_url'     => 'https://example.test/old',
+								'link_gone_count' => '1',
+							),
+						),
+					),
+				)
+			);
+		$saved = null;
+		WP_Mock::userFunction( 'update_post_meta' )
+			->once()
+			->andReturnUsing(
+				function ( $post_id, $key, $value ) use ( &$saved ) {
+					$saved = $value;
+					return true;
+				}
+			);
+
+		$ok = ( new ProductRepository() )->updateListingOffer(
+			42,
+			'disney-plus',
+			array(
+				'link_status'     => 'gone',
+				'link_gone_count' => '2',
+			),
+			'external_id:X',
+			array(
+				'regular_url'     => 'https://example.test/old',
+				'link_status'     => '',
+				'link_gone_count' => '1',
+			)
+		);
+
+		$this->assertTrue( $ok );
+		$this->assertSame( 'gone', $saved[0]['offers'][0]['link_status'] );
+		$this->assertConditionsMet();
+	}
+
 	/** external_id を持たない購入リンクは通常 URL（regular_url）で突き合わせる。 */
 	public function test_updateListingOffer_external_idが空なら通常URLで突き合わせる(): void {
 		$this->mockLockWpdb( 1 );

@@ -112,8 +112,8 @@ final class LinkCheckRunnerTest extends TestCase {
 
 		$repo = Mockery::mock( ProductRepositoryInterface::class );
 		$repo->shouldReceive( 'updateListingOffer' )->andReturnUsing(
-			function ( int $postId, string $platform, array $patch, string $identity ): bool {
-				$this->writes[] = array( $postId, $platform, $patch, $identity );
+			function ( int $postId, string $platform, array $patch, string $identity, array $expect = array() ): bool {
+				$this->writes[] = array( $postId, $platform, $patch, $identity, $expect );
 				return true;
 			}
 		);
@@ -214,6 +214,32 @@ final class LinkCheckRunnerTest extends TestCase {
 
 		$this->assertSame( 1, $this->runner()->run( self::NOW ) );
 		$this->assertSame( 'gone', $this->writes[0][2]['link_status'] );
+	}
+
+	public function test_確認を始めたときのURLと結果を書く前に確かめさせる(): void {
+		$this->listings[1] = array(
+			$this->listing(
+				'disney-plus',
+				array(
+					'external_id'     => 'X',
+					'link_gone_count' => '1',
+					'link_checked_at' => gmdate( 'Y-m-d\TH:i:s\Z', self::NOW - 86400 ),
+				)
+			),
+		);
+
+		$this->runner()->run( self::NOW );
+
+		$this->assertSame( 'external_id:X', $this->writes[0][3] );
+		$this->assertSame(
+			array(
+				'regular_url'     => 'https://www.disneyplus.com/ja-jp/browse/x',
+				'link_status'     => '',
+				'link_gone_count' => '1',
+				'link_checked_at' => gmdate( 'Y-m-d\TH:i:s\Z', self::NOW - 86400 ),
+			),
+			$this->writes[0][4]
+		);
 	}
 
 	public function test_確認できなければ時刻だけ書く(): void {

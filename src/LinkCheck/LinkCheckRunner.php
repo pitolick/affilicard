@@ -157,10 +157,26 @@ final class LinkCheckRunner {
 				$result = (string) ( $this->probe )( $url, $platform->linkHosts, $platform->linkCheck );
 				++$probed;
 				$patch = LinkStatus::patchFor( $offer, $result, gmdate( 'Y-m-d\TH:i:s\Z', $now ) );
-				$this->repository->updateListingOffer( $postId, $code, $patch, OfferIdentity::of( $offer ) );
+				// 確かめている間に URL が変わった・「表示に戻す」が押されたら、古い結果は書かない
+				// （身元は external_id で決まるため、身元だけでは URL の変更に気づけない）。
+				$this->repository->updateListingOffer( $postId, $code, $patch, OfferIdentity::of( $offer ), self::expectedState( $offer ) );
 			}
 		}
 		return array( $probed, null );
+	}
+
+	/**
+	 * 確認を始めたときの、結果を書く前に変わっていないか確かめる値。
+	 *
+	 * @param array<string, mixed> $offer
+	 * @return array<string, string>
+	 */
+	public static function expectedState( array $offer ): array {
+		$out = array();
+		foreach ( array( 'regular_url', LinkStatus::FIELD_STATUS, LinkStatus::FIELD_GONE_COUNT, LinkStatus::FIELD_CHECKED_AT ) as $field ) {
+			$out[ $field ] = ScalarField::string( $offer, $field );
+		}
+		return $out;
 	}
 
 	/**

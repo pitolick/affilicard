@@ -279,17 +279,21 @@ final class ProductRepository implements ProductRepositoryInterface {
 	 * 非対称のとおり。だから ListingLock は取得の成否をコールバックへ渡すだけにして、
 	 * そこから先の判断は呼び出し側に置いている。
 	 *
-	 * @param array<string, mixed> $patch          取得が変えたフィールドだけの差分。
-	 *                                             ロック内で読み直した購入リンクへマージする。
-	 * @param string               $targetIdentity 取得前に確定させたマージ先の identity。
-	 *                                             $patch 自身から求めてはならない——取得は
-	 *                                             regular_url を上書きしうるため、external_id を
-	 *                                             持たない購入リンクでは前後で identity が変わる。
+	 * @param array<string, mixed>  $patch          取得が変えたフィールドだけの差分。
+	 *                                              ロック内で読み直した購入リンクへマージする。
+	 * @param string                $targetIdentity 取得前に確定させたマージ先の identity。
+	 *                                              $patch 自身から求めてはならない——取得は
+	 *                                              regular_url を上書きしうるため、external_id を
+	 *                                              持たない購入リンクでは前後で identity が変わる。
+	 * @param array<string, string> $expect         書く前に確かめる値（フィールド → 読んだときの値）。
+	 *                                             身元が同じでも、ロック内で読み直した値のどれかが違えば
+	 *                                             何も書かず false を返す（リンクの生存確認が、確認中に
+	 *                                             変わった URL・「表示に戻す」を古い結果で上書きしないため）。
 	 */
-	public function updateListingOffer( int $postId, string $platform, array $patch, string $targetIdentity ): bool {
+	public function updateListingOffer( int $postId, string $platform, array $patch, string $targetIdentity, array $expect = array() ): bool {
 		return ListingLock::around(
 			$postId,
-			static function ( bool $locked ) use ( $postId, $platform, $patch, $targetIdentity ): bool {
+			static function ( bool $locked ) use ( $postId, $platform, $patch, $targetIdentity, $expect ): bool {
 				if ( ! $locked ) {
 					// **ロック無しで read-modify-write に入らない。** ロックを取れない窓は
 					// まさに誰かが同じ meta を書いている窓であり、そこで読み書きすると
@@ -318,6 +322,12 @@ final class ProductRepository implements ProductRepositoryInterface {
 					$written = false;
 					foreach ( LegacyOffer::offersWithFallback( $listing ) as $existing ) {
 						if ( ! $written && is_array( $existing ) && OfferIdentity::of( $existing ) === $targetIdentity ) {
+							foreach ( $expect as $field => $value ) {
+								if ( ScalarField::string( $existing, (string) $field ) !== (string) $value ) {
+									// 読んだあとに手が入った。古い結果で上書きしない。
+									return false;
+								}
+							}
 							// **置換ではなくマージする。** $patch は取得が変えたフィールドだけを
 							// 持ち、ロック内で読み直した $existing に載せる。こうしないと fetch 中の
 							// 並べ替え（display_order）や search_key の編集が古い写しで巻き戻る。
