@@ -2,7 +2,7 @@
 
 本プロジェクトの主な変更点を記録します。バージョニングは [Semantic Versioning](https://semver.org/lang/ja/) に準拠します。
 
-## [Unreleased]
+## [4.11.0] - 2026-12-09
 
 ### Added
 
