@@ -305,6 +305,10 @@ final class ProductRepository implements ProductRepositoryInterface {
 					return false;
 				}
 
+				// ロックを取ってから読み直す値は、リクエスト内のキャッシュではなく DB から読む。
+				// キャッシュのままだと、別のリクエストがロックの外で書いた値（管理画面の保存など）を
+				// 見落とし、$expect の照合も古い値どうしで通ってしまう。
+				wp_cache_delete( $postId, 'post_meta' );
 				$raw      = get_post_meta( $postId, ProductPostType::META_LISTINGS, true );
 				$listings = is_string( $raw )
 					? JsonField::decode( $raw, array() )

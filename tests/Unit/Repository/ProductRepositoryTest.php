@@ -3421,6 +3421,8 @@ final class ProductRepositoryTest extends TestCase {
 	/** 読んだあとに URL が変わっていたら、身元が同じでも書かない（リンクの生存確認の古い結果）。 */
 	public function test_updateListingOffer_確かめる値が変わっていれば書かずfalseを返す(): void {
 		$this->mockLockWpdb( 1 );
+		// 別のリクエストが書いた値を見るため、ロックを取ってからキャッシュを捨てて読み直す。
+		WP_Mock::userFunction( 'wp_cache_delete' )->once()->with( 42, 'post_meta' )->andReturn( true );
 
 		WP_Mock::userFunction( 'get_post_meta' )
 			->with( 42, ProductPostType::META_LISTINGS, true )
