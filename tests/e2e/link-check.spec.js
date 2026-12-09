@@ -69,8 +69,10 @@ async function restClient(page) {
 		).text()
 	).trim();
 	return async (method, route, data) => {
+		// クエリは rest_route の外に付ける（中に入れると経路の一部として扱われる）。
+		const [path, query] = route.split('?');
 		const res = await page.request.fetch(
-			`/?rest_route=${encodeURIComponent(route)}`,
+			`/?rest_route=${encodeURIComponent(path)}${query ? `&${query}` : ''}`,
 			{
 				method,
 				headers: { 'X-WP-Nonce': nonce },
