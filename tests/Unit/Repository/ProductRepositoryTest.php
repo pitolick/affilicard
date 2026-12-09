@@ -100,9 +100,23 @@ final class ProductRepositoryTest extends TestCase {
 	 */
 	private array $shortCircuitedMetaKeys = array();
 
+	/**
+	 * wp_cache_delete() に渡された (key, group)。
+	 *
+	 * @var array<int, array{0: mixed, 1: string}>
+	 */
+	private array $cacheDeletes = array();
+
 	public function setUp(): void {
 		parent::setUp();
 		WP_Mock::setUp();
+		$this->cacheDeletes = array();
+		WP_Mock::userFunction( 'wp_cache_delete' )->andReturnUsing(
+			function ( $key, $group = '' ) {
+				$this->cacheDeletes[] = array( $key, $group );
+				return true;
+			}
+		);
 		WP_Mock::userFunction( '__' )
 			->andReturnUsing(
 				static function ( $text ) {
@@ -3422,7 +3436,6 @@ final class ProductRepositoryTest extends TestCase {
 	public function test_updateListingOffer_確かめる値が変わっていれば書かずfalseを返す(): void {
 		$this->mockLockWpdb( 1 );
 		// 別のリクエストが書いた値を見るため、ロックを取ってからキャッシュを捨てて読み直す。
-		WP_Mock::userFunction( 'wp_cache_delete' )->once()->with( 42, 'post_meta' )->andReturn( true );
 
 		WP_Mock::userFunction( 'get_post_meta' )
 			->with( 42, ProductPostType::META_LISTINGS, true )
@@ -3457,6 +3470,7 @@ final class ProductRepositoryTest extends TestCase {
 		);
 
 		$this->assertFalse( $ok );
+		$this->assertContains( array( 42, 'post_meta' ), $this->cacheDeletes );
 		$this->assertConditionsMet();
 	}
 
