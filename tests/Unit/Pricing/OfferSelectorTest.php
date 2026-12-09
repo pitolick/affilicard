@@ -250,4 +250,31 @@ final class OfferSelectorTest extends TestCase {
 		);
 		$this->assertSame( array( 'sub', 'dub' ), array_column( OfferSelector::selectForRefresh( $offers, false ), 'external_id' ) );
 	}
+
+	/** 作品ページが無くなった購入リンク（#199）は、設定に関係なく選ばない。 */
+	public function test_作品ページが無くなった購入リンクは飛ばす(): void {
+		$gone                = $this->offer( 10, 'gone' );
+		$gone['link_status'] = 'gone';
+		$offers              = array( $gone, $this->offer( 20, 'next' ) );
+
+		$this->assertSame( 'next', OfferSelector::select( $offers, false )[0]['external_id'] );
+		$this->assertSame( 'next', OfferSelector::select( $offers, true )[0]['external_id'] );
+	}
+
+	/** 全部無くなったら 0 件＝カードに出さない（読者を無いページへ飛ばさない）。 */
+	public function test_全部無くなったら何も選ばない(): void {
+		$gone                = $this->offer( 10, 'gone' );
+		$gone['link_status'] = 'gone';
+
+		$this->assertSame( array(), OfferSelector::select( array( $gone ), false ) );
+		$this->assertSame( array(), OfferSelector::selectPerVariant( array( $gone ), true ) );
+	}
+
+	/** 1 回だけ「無い」と出た（まだ確かめ直していない）購入リンクは隠さない。 */
+	public function test_無いと出た回数が閾値未満なら選ぶ(): void {
+		$pending                    = $this->offer( 10, 'pending' );
+		$pending['link_gone_count'] = '1';
+
+		$this->assertSame( 'pending', OfferSelector::select( array( $pending ), false )[0]['external_id'] );
+	}
 }

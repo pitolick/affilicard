@@ -450,7 +450,11 @@ function sortOffersForSelection(offers) {
  */
 export function selectInUseOffer(offers, fallbackOnTerminal) {
 	const rows = Array.isArray(offers) ? offers : [];
-	const sorted = sortOffersForSelection(rows);
+	// 作品ページが無くなった購入リンク（#199）は設定に関係なく選ばない（PHP の
+	// LinkStatus::isGone() で落とすのと同じ）。全部無くなれば null＝カードに出ない。
+	const sorted = sortOffersForSelection(rows).filter(
+		(offer) => !isOfferLinkGone(offer)
+	);
 	if (sorted.length === 0) {
 		return null;
 	}
@@ -497,6 +501,16 @@ export function selectInUseOffers(offers, fallbackOnTerminal) {
 		}
 	}
 	return out;
+}
+
+/**
+ * `Affilicard\LinkCheck\LinkStatus::isGone()`（PHP）と同じ判定。
+ *
+ * @param {Object} offer
+ * @return {boolean}
+ */
+export function isOfferLinkGone(offer) {
+	return scalarString(offer?.link_status) === 'gone';
 }
 
 /**
@@ -663,7 +677,12 @@ function OffersEditor({
 				// 引くのは描画位置ではなく元の配列での位置（i）。
 				const key = uids[i] ?? `pos:${i}`;
 				const isInUse = inUseOffers.includes(offer);
-				const statusLabel = offerStatusLabel(offer.fetch_status);
+				const statusLabel = isOfferLinkGone(offer)
+					? __(
+							'作品ページが見つかりません（カードに表示しません）',
+							'affilicard'
+					  )
+					: offerStatusLabel(offer.fetch_status);
 				return (
 					<div
 						className="affilicard-offer-row"
@@ -698,6 +717,22 @@ function OffersEditor({
 								<span className="affilicard-offer-row__status">
 									{statusLabel}
 								</span>
+							)}
+							{isOfferLinkGone(offer) && (
+								<Button
+									variant="link"
+									size="small"
+									onClick={() =>
+										updateOffer(i, {
+											link_reset: '1',
+											link_status: '',
+											link_gone_count: '0',
+											link_checked_at: '',
+										})
+									}
+								>
+									{__('表示に戻す', 'affilicard')}
+								</Button>
 							)}
 							{isOfferFallback(offer, platform) && (
 								<Notice status="warning" isDismissible={false}>

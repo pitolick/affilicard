@@ -29,6 +29,8 @@ final class Uninstall {
 		'affilicard_stocktake_baseline',
 		// Affilicard\Queue\SweepCursor::OPTION_KEY のリテラル値（spec 2026-08-25 §4-2/§6-2）。
 		'affilicard_sweep_cursor',
+		// Affilicard\LinkCheck\LinkCheckRunner::CURSOR_OPTION のリテラル値（リンクの生存確認のカーソル。#199）。
+		'affilicard_link_check_cursor',
 		// Affilicard\Queue\QueueMaintenance::OPTION_LAST_COMPLETED のリテラル値（spec §4-4/§6-2）。
 		'affilicard_last_sweep_completed_at',
 		// Affilicard\Queue\FreshnessTally::OPTION_KEY のリテラル値（掃引の周回の途中の集計）。
@@ -101,6 +103,10 @@ final class Uninstall {
 		self::deleteProviderCredentials();
 		self::deleteAccountCredentials();
 		self::cleanupQueue();
+		// リンクの生存確認（#199）の WP-Cron。Affilicard\LinkCheck\LinkCheckScheduler::HOOK のリテラル値。
+		if ( function_exists( 'wp_unschedule_hook' ) ) {
+			wp_unschedule_hook( 'affilicard_link_check' );
+		}
 
 		$product_ids = get_posts(
 			array(

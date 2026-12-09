@@ -833,4 +833,57 @@ final class ProductSchemaTest extends TestCase {
 		$this->assertCount( 1, $got );
 		$this->assertSame( 'dmm-books', $got[0]['platform'] );
 	}
+
+	public function test_生存確認の結果を揃えて保存する(): void {
+		$result = ProductSchema::sanitizeListings(
+			array(
+				array(
+					'platform' => 'disney-plus',
+					'offers'   => array(
+						array(
+							'regular_url'     => 'https://example.test/a',
+							'link_status'     => 'gone',
+							'link_gone_count' => '2',
+							'link_checked_at' => '2026-12-01T00:00:00Z',
+						),
+						array(
+							'regular_url'     => 'https://example.test/b',
+							'link_status'     => 'dead',
+							'link_gone_count' => 'x',
+						),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 'gone', $result[0]['offers'][0]['link_status'] );
+		$this->assertSame( '2', $result[0]['offers'][0]['link_gone_count'] );
+		$this->assertSame( '2026-12-01T00:00:00Z', $result[0]['offers'][0]['link_checked_at'] );
+		$this->assertSame( '', $result[0]['offers'][1]['link_status'] );
+		$this->assertSame( '0', $result[0]['offers'][1]['link_gone_count'] );
+		$this->assertSame( '', $result[0]['offers'][1]['link_checked_at'] );
+	}
+
+	public function test_表示に戻すの印は1のときだけ残す(): void {
+		$result = ProductSchema::sanitizeListings(
+			array(
+				array(
+					'platform' => 'disney-plus',
+					'offers'   => array(
+						array(
+							'regular_url' => 'https://example.test/a',
+							'link_reset'  => '1',
+						),
+						array(
+							'regular_url' => 'https://example.test/b',
+							'link_reset'  => 'yes',
+						),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( '1', $result[0]['offers'][0]['link_reset'] );
+		$this->assertArrayNotHasKey( 'link_reset', $result[0]['offers'][1] );
+	}
 }

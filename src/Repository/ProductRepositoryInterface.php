@@ -47,12 +47,16 @@ interface ProductRepositoryInterface {
 	 * 取得結果は regular_url を上書きしうるため、external_id を持たない購入リンクでは
 	 * 取得の前後で identity が変わる。取得後の値で探すと、更新すべき相手を見失う。
 	 *
-	 * @param array<string, mixed> $patch          取得が変えたフィールドだけの差分。
-	 *                                             ロック内で読み直した購入リンクへマージする。
-	 * @param string               $targetIdentity 取得前に確定させたマージ先の identity
-	 *                                             （{@see \Affilicard\Pricing\OfferIdentity::of()}）。
+	 * @param array<string, mixed>  $patch          取得が変えたフィールドだけの差分。
+	 *                                              ロック内で読み直した購入リンクへマージする。
+	 * @param string                $targetIdentity 取得前に確定させたマージ先の identity
+	 *                                              （{@see \Affilicard\Pricing\OfferIdentity::of()}）。
+	 * @param array<string, string> $expect        書く前に確かめる値（フィールド → 読んだときの値）。
+	 *                                             ロック内で読み直した購入リンクのどれかが違えば、
+	 *                                             読んだあとに手が入ったとみなして何も書かず false を返す。
+	 *                                             無ければ（空配列）確かめない。
 	 */
-	public function updateListingOffer( int $postId, string $platform, array $patch, string $targetIdentity ): bool;
+	public function updateListingOffer( int $postId, string $platform, array $patch, string $targetIdentity, array $expect = array() ): bool;
 
 	/**
 	 * @return array<string, mixed>|null

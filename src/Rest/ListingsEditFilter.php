@@ -67,6 +67,9 @@ use WP_REST_Request;
  * さらに META_LISTINGS への書き込み自体が
  * {@see \Affilicard\Queue\OfferPromotionTrigger::onListingsSaved()} を起こすため、
  * 実際には次の掃引を待たずその場で再取得が積まれる。
+ *
+ * リンクの生存確認の結果（#199）も同じ窓で古い値に戻りうるが、**古い `link_checked_at` も一緒に
+ * 戻る**。その購入リンクは確かめる時期を過ぎたままなので、次の確認（1 時間ごと）で確かめ直される。
  */
 final class ListingsEditFilter {
 
@@ -78,11 +81,17 @@ final class ListingsEditFilter {
 	 * @return mixed $prepared（このフィルタは投稿オブジェクトを変えない）。
 	 */
 	public static function resetEditedOfferStatus( $prepared, $request ) {
-		if ( ! is_object( $prepared ) || ! isset( $prepared->ID ) ) {
-			// 新規作成。保存前の身元が無いので「訂正」も起きていない。
+		if ( ! $request instanceof WP_REST_Request ) {
 			return $prepared;
 		}
-		if ( ! $request instanceof WP_REST_Request ) {
+		if ( ! is_object( $prepared ) || ! isset( $prepared->ID ) ) {
+			// 新規作成。保存前の身元が無いので「訂正」も起きていない。ただし生存確認の結果（#199）は
+			// 確認だけが書くので、送られてきた値は捨てる（確かめていない購入リンクを外さない）。
+			$meta = $request->get_param( 'meta' );
+			if ( is_array( $meta ) && is_array( $meta[ ProductPostType::META_LISTINGS ] ?? null ) ) {
+				$meta[ ProductPostType::META_LISTINGS ] = OfferStatusReset::carryLinkStatus( array(), $meta[ ProductPostType::META_LISTINGS ] );
+				$request->set_param( 'meta', $meta );
+			}
 			return $prepared;
 		}
 

@@ -506,9 +506,9 @@ $p_vod_fallback = $repo->save(
 
 // アフィリエイトの無いサービス・入会ページ型のサービスも載せる作品（#198）。
 // - Disney+ : 入会ページにしかアフィリエイトリンクを作れない型。regular_url に作品ページ、affiliate_url に
-//             入会ページのアフィリエイトリンク（架空）を入れる → CTA は入会ページ、rel に sponsored が付く
+// 入会ページのアフィリエイトリンク（架空）を入れる → CTA は入会ページ、rel に sponsored が付く
 // - Netflix : アフィリエイトの無いサービス（既定で「アフィリエイトなし」）。作品ページがそのままリンク先で、
-//             管理画面ではフォールバックとして警告しない。rel に sponsored を付けない
+// 管理画面ではフォールバックとして警告しない。rel に sponsored を付けない
 // カードの見た目はアフィリエイトのあるサービスと変わらない。
 // Disney+・Netflix の作品ページはホストの判定に使わないので、実在のサービスへ飛ばない架空の URL にする。
 $p_vod_no_affiliate = $repo->save(
@@ -526,10 +526,71 @@ $p_vod_no_affiliate = $repo->save(
 	)
 );
 
+// 作品ページの生存確認（#199）。確認の結果は WP-Cron が書くので、プレビューでは書いたあとの状態を seed で再現する。
+// - Disney+ : 2 回続けて作品ページが無かった（link_status = gone）→ カードに出ない
+// - Netflix : 1 回だけ無かった（まだ確かめ直していない）→ 出る
+// - Hulu    : 確かめていない（確認の方法が none）→ 出る
+$link_checked    = gmdate( 'Y-m-d\TH:i:s\Z' );
+$p_vod_link_gone = $repo->save(
+	array(
+		'title'        => 'サンプル映画（配信が終わったサービスがある）',
+		'status'       => 'publish',
+		'product_type' => 'vod',
+		'stock_status' => 'available',
+		'listings'     => array(
+			$vod_listing( 'hulu', 'https://www.hulu.jp/the-link-check', '見放題' ),
+			array(
+				'platform' => 'disney-plus',
+				'enabled'  => true,
+				'offers'   => array(
+					array(
+						'display_order'   => 100,
+						'regular_url'     => 'https://disneyplus.example.test/title/demo0005',
+						'affiliate_url'   => 'https://asp.example.test/click?pid=DEMO-DISNEY',
+						'plan_label'      => '見放題',
+					),
+				),
+			),
+			array(
+				'platform' => 'netflix',
+				'enabled'  => true,
+				'offers'   => array(
+					array(
+						'display_order'   => 100,
+						'regular_url'     => 'https://netflix.example.test/title/demo0005',
+						'plan_label'      => '見放題',
+					),
+				),
+			),
+		),
+		'extras'       => $vod_extras( '架空 監督', '架空 俳優', '2024', 'サンプル配給' ),
+	)
+);
+// 確認の結果は商品の保存では書けない（書くのは確認だけ）。確認と同じ経路（updateListingOffer）で書く。
+$repo->updateListingOffer(
+	$p_vod_link_gone,
+	'disney-plus',
+	array(
+		'link_status'     => 'gone',
+		'link_gone_count' => '2',
+		'link_checked_at' => $link_checked,
+	),
+	'regular_url:https://disneyplus.example.test/title/demo0005'
+);
+$repo->updateListingOffer(
+	$p_vod_link_gone,
+	'netflix',
+	array(
+		'link_gone_count' => '1',
+		'link_checked_at' => $link_checked,
+	),
+	'regular_url:https://netflix.example.test/title/demo0005'
+);
+
 // バージョン違い（字幕版・吹替版・ディレクターズカット版）が別の商品ページになっている作品。
 // 購入リンクの variant_label が違うものは、同じストアの中で 1 行ずつ並ぶ（v4.3.0）。
 // 字幕版には「代わりのリンク」（同じバージョン・表示順が後ろ）も持たせ、1 件だけが出ることを確かめる。
-$vod_offer = static function ( int $order, string $regular, string $variant, string $plan_label ): array {
+$vod_offer      = static function ( int $order, string $regular, string $variant, string $plan_label ): array {
 	return array(
 		'display_order' => $order,
 		'regular_url'   => $regular,
@@ -668,6 +729,9 @@ $content = implode(
 		'<!-- wp:heading {"level":3} --><h3>アフィリエイトの無いサービス・入会ページ型のサービス</h3><!-- /wp:heading -->',
 		'<!-- wp:paragraph --><p>配信していると確かめられたサービスは、アフィリエイトの有無に関係なく載せます。Disney+ は入会ページにしかアフィリエイトリンクを作れないため、ボタンのリンク先は入会ページ（架空の URL）です。Netflix はアフィリエイトの無いサービス（設定「アフィリエイトなし」）で、作品ページがそのままリンク先になります。見た目は Hulu（リンクテンプレート）と変わりません。違いは内部の扱いだけで、Netflix のボタンには rel="sponsored" が付かず、管理画面でもフォールバックとして警告しません。計測用の data-affilicard-link は Hulu・Disney+ が affiliate、Netflix が direct です。</p><!-- /wp:paragraph -->',
 		$block( $p_vod_no_affiliate ),
+		'<!-- wp:heading {"level":3} --><h3>作品ページが無くなった購入リンクを出さない（リンクの生存確認）</h3><!-- /wp:heading -->',
+		'<!-- wp:paragraph --><p>一般設定「リンクの生存確認」をオンにすると、API で価格を取らないプラットフォームのうち「確認の方法」を選んだもの（既定では Disney+・Netflix）の作品ページを定期的に開き、2 回続けて 404・410 だった購入リンクをカードから外します。開くのは作品ページだけで、アフィリエイトの URL は開きません。このカードは 3 サービスの購入リンクを持っていますが、Disney+ は 2 回続けて無かった状態なので出ず、Hulu と Netflix（1 回だけ無かった。確かめ直すまでは出す）の 2 行だけが出ます。確認の結果はプレビュー用に再現したものです。</p><!-- /wp:paragraph -->',
+		$block( $p_vod_link_gone ),
 		'<!-- wp:heading {"level":3} --><h3>提供形態は動画配信だけ（対照）</h3><!-- /wp:heading -->',
 		'<!-- wp:paragraph --><p>提供形態（見放題・レンタルなど）は商品タイプ「動画配信」だけが使う項目です。上の動画配信のカードには出ていますが、同じ「見放題」を購入リンクに入れた電子書籍の商品（下）では出ません。商品編集画面でも、動画配信以外では入力欄が出ません（値が残っているときだけ、消せるように出ます）。</p><!-- /wp:paragraph -->',
 		$block( $p_ebook_plan ),
@@ -721,7 +785,14 @@ $content = implode(
 		'<!-- wp:paragraph --><p>段落の文字を選び、ツールバーの「▼」から「affilicard リンク」で商品を選ぶと付きます。記事に保存するのは商品 ID と予備の URL だけで、リンク先は表示のときに商品から引きます（記事を直さなくても、商品側の変更がすべてのリンクに効きます）。下の各行のリンクにマウスを乗せて、リンク先を見比べてください。</p><!-- /wp:paragraph -->',
 		'<!-- wp:paragraph --><p>指定なし（既定・カードの並び順で最初に出せるストア）：' . $text_link( (int) $p_vod_all, 'サンプル映画 ザ・デモンストレーション' ) . ' は配信中です。</p><!-- /wp:paragraph -->',
 		'<!-- wp:paragraph --><p>Hulu を優先（リンクごとの上書き。今はエディタからは付けられず、属性で指定）：' . $text_link( (int) $p_vod_all, 'サンプル映画 ザ・デモンストレーション', array( 'data-affilicard-prefer' => 'hulu' ) ) . ' は Hulu へのリンクになります。</p><!-- /wp:paragraph -->',
-		'<!-- wp:paragraph --><p>Hulu を優先・並び順で切り替える（Hulu に無い作品）：' . $text_link( (int) $p_vod_single, 'サンプルアニメ映画 劇場版デモ', array( 'data-affilicard-prefer' => 'hulu', 'data-affilicard-fallback' => 'order' ) ) . ' は、Hulu に無いのでカードの並び順で次のストア（Prime Video）になります。</p><!-- /wp:paragraph -->',
+		'<!-- wp:paragraph --><p>Hulu を優先・並び順で切り替える（Hulu に無い作品）：' . $text_link(
+			(int) $p_vod_single,
+			'サンプルアニメ映画 劇場版デモ',
+			array(
+				'data-affilicard-prefer'   => 'hulu',
+				'data-affilicard-fallback' => 'order',
+			)
+		) . ' は、Hulu に無いのでカードの並び順で次のストア（Prime Video）になります。</p><!-- /wp:paragraph -->',
 		'<!-- wp:paragraph --><p>対照：Hulu を優先・切り替えない（Hulu に無い作品）：' . $text_link( (int) $p_vod_single, 'サンプルアニメ映画 劇場版デモ', array( 'data-affilicard-prefer' => 'hulu' ) ) . ' はリンクが外れて文字だけになります。</p><!-- /wp:paragraph -->',
 		'<!-- wp:paragraph --><p>対照：取扱終了の商品：' . $text_link( (int) $p_disc, 'サンプル（取扱終了）' ) . ' もリンクが外れて文字だけになります。</p><!-- /wp:paragraph -->',
 		'<!-- wp:paragraph --><p>サイト全体の既定は<strong>設定 → 一般 →「テキストリンクで優先するストア」</strong>で変えられます（リンクごとの上書きが無いリンクに効きます）。</p><!-- /wp:paragraph -->',

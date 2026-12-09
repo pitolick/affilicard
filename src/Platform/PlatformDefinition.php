@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Affilicard\Platform;
 
+use Affilicard\LinkCheck\LinkCheckMethod;
 use InvalidArgumentException;
 
 /**
@@ -28,6 +29,8 @@ final class PlatformDefinition {
 	 * @param bool         $affiliate       アフィリエイトのあるサービスか。false（Netflix など提携の無いサービス）なら、
 	 *                                      作品ページへのリンクをフォールバックとして警告しない。
 	 *                                      カードの見た目は変えない（{@see \Affilicard\Pricing\OfferUrl::linkKind()}）
+	 * @param string       $linkCheck       作品ページの生存確認の方法（{@see \Affilicard\LinkCheck\LinkCheckMethod}。#199）。
+	 *                                      確かめるのは linkHosts に一致する作品ページだけ
 	 */
 	public function __construct(
 		public readonly string $code,
@@ -43,7 +46,8 @@ final class PlatformDefinition {
 		public readonly int $priceTtlHours = 24,
 		public readonly string $linkTemplate = '',
 		public readonly array $linkHosts = array(),
-		public readonly bool $affiliate = true
+		public readonly bool $affiliate = true,
+		public readonly string $linkCheck = LinkCheckMethod::NONE
 	) {
 		if ( '' === $this->code ) {
 			throw new InvalidArgumentException( 'PlatformDefinition: code must not be empty.' );
@@ -69,6 +73,7 @@ final class PlatformDefinition {
 			'linkTemplate'     => $this->linkTemplate,
 			'linkHosts'        => $this->linkHosts,
 			'affiliate'        => $this->affiliate,
+			'linkCheck'        => $this->linkCheck,
 		);
 	}
 
@@ -197,7 +202,7 @@ final class PlatformDefinition {
 	 *
 	 * @param list<string> $allowed
 	 */
-	private static function hostMatches( string $host, array $allowed ): bool {
+	public static function hostMatches( string $host, array $allowed ): bool {
 		foreach ( $allowed as $candidate ) {
 			if ( $host === $candidate || str_ends_with( $host, '.' . $candidate ) ) {
 				return true;
@@ -259,7 +264,9 @@ final class PlatformDefinition {
 			self::normaliseLinkTemplate( $data['linkTemplate'] ?? '' ),
 			self::normaliseLinkHosts( $data['linkHosts'] ?? array() ),
 			// 欠損は「アフィリエイトあり」（この設定より前に保存したプラットフォームは、すべて提携ありの前提）。
-			isset( $data['affiliate'] ) ? self::toBool( $data['affiliate'] ) : true
+			isset( $data['affiliate'] ) ? self::toBool( $data['affiliate'] ) : true,
+			// 欠損・知らない値は「確認しない」（この設定より前に保存したプラットフォームは確認しない）。
+			LinkCheckMethod::normalise( $data['linkCheck'] ?? LinkCheckMethod::NONE )
 		);
 	}
 }

@@ -6,7 +6,7 @@ import {
 	Button,
 	Notice,
 } from '@wordpress/components';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { fetchSettings, updateSettings } from '../api/settings';
 import { triggerRefresh } from '../api/refresh';
 import { refreshIntervalOptions } from '../refreshIntervals';
@@ -18,6 +18,23 @@ import { TextLinkSettings } from './TextLinkSettings';
 // への導線。QueuePanel.jsx の警告 Notice と同じリンク先。
 const OPERATIONS_DOC_URL =
 	'https://github.com/pitolick/affilicard/blob/main/docs/operations-refresh-queue.md';
+
+// リンクの生存確認の間隔（日）の選択肢。GeneralSettings::LINK_CHECK_INTERVAL_MIN/MAX（1〜90）の範囲内。
+// 保存済みの値が選択肢に無いとき（REST で直接入れた値など）は、その値も選べるように足す。
+const LINK_CHECK_INTERVAL_CHOICES = [1, 3, 7, 14, 30];
+
+export function linkCheckIntervalOptions(current) {
+	const days = [...LINK_CHECK_INTERVAL_CHOICES];
+	if (Number.isInteger(current) && !days.includes(current)) {
+		days.push(current);
+		days.sort((a, b) => a - b);
+	}
+	return days.map((d) => ({
+		/* translators: %d: 日数 */
+		label: sprintf(__('%d 日ごと', 'affilicard'), d),
+		value: String(d),
+	}));
+}
 
 // 棚卸し期間 (日) の確定値を計算する（GeneralSettings::update() の max(1, ...) と同じ
 // クランプをブラウザ側でも行う）。1 未満・非数値は 1 にフォールバックする。
@@ -257,6 +274,32 @@ export function GeneralPanel() {
 						'affilicard'
 					)}
 				/>
+
+				<ToggleControl
+					label={__(
+						'作品ページが無くなった購入リンクを確かめる（リンクの生存確認）',
+						'affilicard'
+					)}
+					checked={Boolean(settings.link_check_enabled)}
+					onChange={(v) => update({ link_check_enabled: v })}
+					help={__(
+						'API で価格を取らないプラットフォームのうち、「確認の方法」を設定したものだけを確かめます。開くのはストアの作品ページ（通常の URL）だけで、アフィリエイトのリンクは開きません（自己クリックにならないように）。2 回続けて作品ページが見つからなかった購入リンクはカードに表示しません。',
+						'affilicard'
+					)}
+				/>
+
+				{Boolean(settings.link_check_enabled) && (
+					<SelectControl
+						label={__('確認の間隔', 'affilicard')}
+						value={String(settings.link_check_interval_days ?? 7)}
+						options={linkCheckIntervalOptions(
+							settings.link_check_interval_days ?? 7
+						)}
+						onChange={(v) =>
+							update({ link_check_interval_days: parseInt(v, 10) })
+						}
+					/>
+				)}
 
 				<TextLinkSettings settings={settings} update={update} />
 			</div>

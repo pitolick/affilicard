@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Affilicard\Pricing;
 
+use Affilicard\LinkCheck\LinkStatus;
 use Affilicard\Util\ScalarField;
 
 /**
@@ -29,7 +30,14 @@ final class OfferSelector {
 	 * @return list<array<string, mixed>>
 	 */
 	public static function select( array $offers, bool $fallbackEnabled ): array {
-		$sorted = self::sorted( $offers );
+		// 作品ページが無くなった購入リンク（#199・LinkStatus）は、設定に関係なく選ばない。
+		// 全部が無くなったら 0 件＝カードに出さない（読者を無いページへ飛ばさない）。
+		$sorted = array_values(
+			array_filter(
+				self::sorted( $offers ),
+				static fn( array $offer ): bool => ! LinkStatus::isGone( $offer )
+			)
+		);
 		if ( array() === $sorted ) {
 			return array();
 		}

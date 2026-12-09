@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Affilicard\Pricing;
 
+use Affilicard\LinkCheck\LinkStatus;
 use Affilicard\Util\ScalarField;
 
 /**
@@ -117,7 +118,8 @@ final class OfferStatusReset {
 	 * @return array<int, mixed> $incoming と同じ並び・同じキーで、該当 offer だけ差し替えたもの。
 	 */
 	public static function forIdentityChanges( array $stored, array $incoming ): array {
-		$known = self::knownIdentities( $stored );
+		$incoming = self::carryLinkStatus( $stored, $incoming );
+		$known    = self::knownIdentities( $stored );
 
 		foreach ( $incoming as $index => $listing ) {
 			if ( ! is_array( $listing ) ) {
@@ -227,6 +229,128 @@ final class OfferStatusReset {
 	private static function carriedByStoredRow( array $seen, array $offer, string $status ): bool {
 		$identity = OfferIdentity::of( $offer );
 		return isset( $seen[ $identity ] ) && $seen[ $identity ] === $status;
+	}
+
+	/**
+	 * 作品ページの生存確認の結果（#199・`link_status` / `link_gone_count` / `link_checked_at`）を、
+	 * 保存前の値に揃える。**結果を書くのは確認（LinkCheckRunner → updateListingOffer）だけ**で、
+	 * 運用者・API の保存で送られた値は使わない。
+	 *
+	 * - 保存前に同じ platform・同じ身元・同じ作品ページ（`regular_url`）の購入リンクがあれば、その値を引き継ぐ。
+	 *   画面を開いたあとに確認が書いた結果を、古い画面の保存で戻さない。結果を持たずに上書きする
+	 *   外部ツールの保存で、外した購入リンクを戻さない
+	 * - 無ければ（新しい購入リンク・作品ページの URL を直した購入リンク）白紙にする。結果はその URL を
+	 *   確かめたものなので、身元が `external_id` で変わらなくても URL が変われば引き継がない
+	 * - 「表示に戻す」（`link_reset`）が付いていれば白紙にする。印そのものは保存しない
+	 *
+	 * flat な（offers を持たない）listing は、保存前に結果を持っていた購入リンクのときだけ offers[] の形にして引き継ぐ。
+	 *
+	 * @param array<int, mixed> $stored
+	 * @param array<int, mixed> $incoming
+	 * @return array<int, mixed>
+	 */
+	public static function carryLinkStatus( array $stored, array $incoming ): array {
+		$known = array();
+		foreach ( $stored as $listing ) {
+			if ( ! is_array( $listing ) ) {
+				continue;
+			}
+			$platform = ScalarField::string( $listing, 'platform' );
+			foreach ( LegacyOffer::offersWithFallback( $listing ) as $offer ) {
+				if ( is_array( $offer ) ) {
+					$known[ $platform ][ OfferIdentity::of( $offer ) ] = $offer;
+				}
+			}
+		}
+
+		foreach ( $incoming as $index => $listing ) {
+			if ( ! is_array( $listing ) ) {
+				continue;
+			}
+			$platform = ScalarField::string( $listing, 'platform' );
+			if ( ! isset( $listing['offers'] ) || ! is_array( $listing['offers'] ) ) {
+				// flat な（v3 以前の形の）listing。保存時に結果を持たない offers[0] へ畳まれるので、
+				// 保存前に結果を持っていた購入リンクなら、ここで offers[] の形にして結果を引き継ぐ
+				// （そうしないと flat で保存しただけで外した購入リンクが戻る）。
+				$folded = LegacyOffer::offersWithFallback( $listing );
+				if ( 1 !== count( $folded ) || ! is_array( $folded[0] ) ) {
+					continue;
+				}
+				$previous = $known[ $platform ][ OfferIdentity::of( $folded[0] ) ] ?? null;
+				if ( ! is_array( $previous ) || self::emptyLinkStatus() === self::linkStatusOf( $previous ) ) {
+					continue;
+				}
+				$listing['offers'] = $folded;
+			}
+			$offers  = $listing['offers'];
+			$changed = false;
+			foreach ( $offers as $offerIndex => $offer ) {
+				if ( ! is_array( $offer ) ) {
+					continue;
+				}
+				$previous = $known[ $platform ][ OfferIdentity::of( $offer ) ] ?? null;
+				$target   = self::emptyLinkStatus();
+				if (
+					! LinkStatus::isResetRequested( $offer )
+					&& is_array( $previous )
+					&& trim( ScalarField::string( $previous, 'regular_url' ) ) === trim( ScalarField::string( $offer, 'regular_url' ) )
+				) {
+					$target = self::linkStatusOf( $previous );
+				}
+
+				$next = $offer;
+				unset( $next[ LinkStatus::FIELD_RESET ] );
+				if ( self::linkStatusOf( $next ) !== $target || array_key_exists( LinkStatus::FIELD_RESET, $offer ) ) {
+					// 結果を持たない購入リンクに白紙の値を足すだけの書き換えはしない（形を変えない）。
+					if ( self::emptyLinkStatus() !== $target || self::hasAnyLinkField( $offer ) ) {
+						$next = array_merge( $next, $target );
+					}
+					$offers[ $offerIndex ] = $next;
+					$changed               = true;
+				}
+			}
+			if ( $changed || ! isset( $incoming[ $index ]['offers'] ) ) {
+				$incoming[ $index ]['offers'] = $offers;
+			}
+		}
+		return $incoming;
+	}
+
+	/**
+	 * @return array<string, string>
+	 */
+	private static function emptyLinkStatus(): array {
+		return array(
+			LinkStatus::FIELD_STATUS     => LinkStatus::ALIVE,
+			LinkStatus::FIELD_GONE_COUNT => '0',
+			LinkStatus::FIELD_CHECKED_AT => '',
+		);
+	}
+
+	/**
+	 * offer の生存確認の結果（揃えた値）。
+	 *
+	 * @param array<string, mixed> $offer
+	 * @return array<string, string>
+	 */
+	private static function linkStatusOf( array $offer ): array {
+		return array(
+			LinkStatus::FIELD_STATUS     => LinkStatus::normaliseStatus( $offer[ LinkStatus::FIELD_STATUS ] ?? '' ),
+			LinkStatus::FIELD_GONE_COUNT => LinkStatus::normaliseCount( $offer[ LinkStatus::FIELD_GONE_COUNT ] ?? '0' ),
+			LinkStatus::FIELD_CHECKED_AT => trim( ScalarField::string( $offer, LinkStatus::FIELD_CHECKED_AT ) ),
+		);
+	}
+
+	/**
+	 * @param array<string, mixed> $offer
+	 */
+	private static function hasAnyLinkField( array $offer ): bool {
+		foreach ( array( LinkStatus::FIELD_STATUS, LinkStatus::FIELD_GONE_COUNT, LinkStatus::FIELD_CHECKED_AT ) as $field ) {
+			if ( array_key_exists( $field, $offer ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

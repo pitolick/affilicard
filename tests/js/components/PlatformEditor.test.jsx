@@ -600,4 +600,18 @@ describe( 'PlatformEditor', () => {
 			expect.objectContaining( { affiliate: true } )
 		);
 	} );
+
+	test( '作品ページの生存確認の方法は既定で「確認しない」、選ぶと linkCheck を送る', () => {
+		const onChange = jest.fn();
+		render(
+			<PlatformEditor platform={ basePlatform } onChange={ onChange } />
+		);
+		const select = screen.getByLabelText( '確認の方法' );
+		expect( select.value ).toBe( 'none' );
+
+		fireEvent.change( select, { target: { value: 'http_status' } } );
+		expect( onChange ).toHaveBeenCalledWith(
+			expect.objectContaining( { linkCheck: 'http_status' } )
+		);
+	} );
 } );

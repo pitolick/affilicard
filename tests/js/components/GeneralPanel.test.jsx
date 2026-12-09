@@ -9,7 +9,10 @@
 jest.mock( '../../../src/Admin/api/settings' );
 
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { GeneralPanel } from '../../../src/Admin/components/GeneralPanel';
+import {
+	GeneralPanel,
+	linkCheckIntervalOptions,
+} from '../../../src/Admin/components/GeneralPanel';
 import {
 	fetchSettings,
 	updateSettings,
@@ -428,5 +431,43 @@ describe( 'フォールバック設定', () => {
 				expect.objectContaining( { fallback_on_terminal: true } )
 			)
 		);
+	} );
+
+	test( 'リンクの生存確認は既定 OFF で、ON にすると間隔を選べて保存で送る', async () => {
+		const initial = { cron_enabled: false };
+		fetchSettings.mockResolvedValue( initial );
+		updateSettings.mockImplementation( async ( v ) => v );
+
+		render( <GeneralPanel /> );
+
+		const toggle = await screen.findByLabelText(
+			'作品ページが無くなった購入リンクを確かめる（リンクの生存確認）'
+		);
+		expect( toggle ).not.toBeChecked();
+		expect( screen.queryByLabelText( '確認の間隔' ) ).toBeNull();
+
+		fireEvent.click( toggle );
+		const interval = screen.getByLabelText( '確認の間隔' );
+		expect( interval.value ).toBe( '7' );
+		fireEvent.change( interval, { target: { value: '14' } } );
+
+		fireEvent.click( screen.getByRole( 'button', { name: '保存' } ) );
+		await waitFor( () =>
+			expect( updateSettings ).toHaveBeenCalledWith(
+				expect.objectContaining( {
+					link_check_enabled: true,
+					link_check_interval_days: 14,
+				} )
+			)
+		);
+	} );
+} );
+
+describe( 'linkCheckIntervalOptions', () => {
+	test( '保存済みの値が選択肢に無ければ足して並べる', () => {
+		expect(
+			linkCheckIntervalOptions( 10 ).map( ( o ) => o.value )
+		).toEqual( [ '1', '3', '7', '10', '14', '30' ] );
+		expect( linkCheckIntervalOptions( 7 ) ).toHaveLength( 5 );
 	} );
 } );

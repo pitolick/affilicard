@@ -12,6 +12,8 @@ use Affilicard\AutoCreate\ProductAutoCreator;
 use Affilicard\Block\Block;
 use Affilicard\Cron\ListingRefresher;
 use Affilicard\Cron\RefreshScheduler;
+use Affilicard\LinkCheck\LinkCheckRunner;
+use Affilicard\LinkCheck\LinkCheckScheduler;
 use Affilicard\Platform\PlatformConfig;
 use Affilicard\PostType\ProductListColumns;
 use Affilicard\PostType\ProductMetaBox;
@@ -235,6 +237,15 @@ final class Plugin {
 		);
 		add_action( 'init', array( RefreshScheduler::class, 'reconcile' ) );
 
+		// リンクの生存確認（#199）: 手入力の購入リンクの作品ページが今もあるかを 1 時間ごとに少しずつ確かめる。
+		// 設定「リンクの生存確認」が OFF のあいだはイベントを置かない（reconcile）。
+		LinkCheckScheduler::register(
+			static function () use ( $repository, $providers ): void {
+				( new LinkCheckRunner( $repository, $providers ) )->run();
+			}
+		);
+		add_action( 'init', array( LinkCheckScheduler::class, 'reconcile' ) );
+
 		// キュー: 掃引（sweep）アクション本体。QueueMaintenance::sweep() を呼び、戻り値が
 		// false（未完走。続きがある場合）なら同じアクションを即時に積み直して継続する
 		// （Task 12・Ruling 3）。ただし pause 中／queue_depth_cap に張り付いていて前進
@@ -345,7 +356,15 @@ final class Plugin {
 		// 有効化フック: デフォルト platform を idempotent に seed
 		register_activation_hook( AFFILICARD_PLUGIN_FILE, array( self::class, 'onActivate' ) );
 		// 無効化フック: WP-Cron スケジュールをすべて解除
-		register_deactivation_hook( AFFILICARD_PLUGIN_FILE, array( RefreshScheduler::class, 'clear' ) );
+		register_deactivation_hook( AFFILICARD_PLUGIN_FILE, array( self::class, 'onDeactivate' ) );
+	}
+
+	/**
+	 * 無効化フック: WP-Cron のイベントをすべて解除する（価格更新・リンクの生存確認）。
+	 */
+	public static function onDeactivate(): void {
+		RefreshScheduler::clear();
+		LinkCheckScheduler::clear();
 	}
 
 	public static function buildProviderRegistry(): ProviderRegistry {

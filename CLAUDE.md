@@ -42,6 +42,9 @@
 | `Affilicard\Queue\PriceFreshnessLog` | account ごとの「価格を出せない購入リンク」の記録。掃引の 1 周ごとに、自動更新の購入リンクの数・そのうち鮮度切れの数・未取得（まだ価格を確かめても取得を試してもいない）の数（恒久失敗・自動取得の対象外・無効なプラットフォームは除く）を数え、**周回ごと**（`affilicard_freshness_passes_{account}`。始まり・終わりの時刻つき・終わった順・3,000 件まで。期間の判定はこちら）と**日ごと**（`affilicard_price_freshness_{account}`。表示用の概要。周回の間隔は account ごとに、その account を前に記録した周回の始まりから）に残す。記録の ON/OFF・残す日数は `ApiUsage` と同じ設定 |
 | `Affilicard\Queue\FreshnessTally` | 掃引（カーソル方式で分割実行）の途中の集計を持ち越し（`affilicard_freshness_tally`）、周回が終わったら `PriceFreshnessLog` に書く。巻き戻しで同じ商品を二重に数えない。周回の始まりの時刻と、account ごとの前の周回の始まりの時刻を持つ。先頭から数えていない周回（続きの位置がカーソルと食い違う）と、記録が OFF の間に数えた周回は記録しない |
 | `Affilicard\Queue\ApiLog` | 利用記録（`ApiUsage` + `PauseHistory` + `PriceFreshnessLog`）の一括操作。残す日数を短くして保存したらその場で切り詰め、「記録を消す」で消す（OFF にしても今ある記録は消さない）。対象の account は option の前方一致で探す |
+| `Affilicard\LinkCheck\LinkCheckRunner` | リンクの生存確認（#199）。設定 `link_check_enabled` が ON のとき、手入力の購入リンクの作品ページ（`regular_url`）を WP-Cron（`LinkCheckScheduler`・1 時間ごと・1 回 20 件まで）で確かめ、結果を `updateListingOffer` で offer に書く |
+| `Affilicard\LinkCheck\LinkProbe` | 作品ページを HTTP で開いて ALIVE / GONE（404・410）/ UNKNOWN を返す。**開くのは `linkHosts` に一致する作品ページだけで、アフィリエイト URL は開かない**（自己クリックの防止）。転送も同じドメインの中だけ追う |
+| `Affilicard\LinkCheck\LinkStatus` | offer の `link_status`（`gone` で `OfferSelector` が選ばない）・`link_gone_count`（2 回続けて無ければ gone）・`link_checked_at` |
 | `Affilicard\Rest\RestController` | `affilicard/v1` 名前空間のルート集約 |
 | `Affilicard\Rest\ProductSchema` | Product CRUD の REST schema + sanitize |
 | `Affilicard\Rest\ProductsController` | `/products` CRUD + search |

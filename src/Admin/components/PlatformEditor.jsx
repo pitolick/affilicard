@@ -1,5 +1,6 @@
 import { useState, useEffect } from '@wordpress/element';
 import {
+	SelectControl,
 	TextControl,
 	ToggleControl,
 	Button,
@@ -148,6 +149,31 @@ export function PlatformEditor({ platform, onChange, initialOpen = false }) {
 					}}
 					help={__(
 						'テンプレートを当てる通常 URL のドメイン（カンマ区切り）。サブドメインも対象になります（例: hulu.jp は www.hulu.jp にも当たる）。一致しない URL や、ここが空のときはテンプレートを使いません。',
+						'affilicard'
+					)}
+				/>
+			</div>
+
+			<div className="affilicard-platform-editor__section affilicard-platform-editor__section--link-check">
+				<h4 className="affilicard-platform-editor__subhead">
+					{__('作品ページの生存確認', 'affilicard')}
+				</h4>
+				<SelectControl
+					label={__('確認の方法', 'affilicard')}
+					value={platform.linkCheck ?? 'none'}
+					options={[
+						{ label: __('確認しない', 'affilicard'), value: 'none' },
+						{
+							label: __(
+								'ページが 404・410 なら無いとみなす',
+								'affilicard'
+							),
+							value: 'http_status',
+						},
+					]}
+					onChange={(v) => update({ linkCheck: v })}
+					help={__(
+						'一般設定の「リンクの生存確認」がオンのとき、自動更新がオンの手入力の購入リンクについて、作品ページ（通常 URL）が今もあるかを定期的に確かめます。2 回続けて無かった購入リンクはカードに出しません（ページが戻れば元に戻ります）。開くのは対象ドメインに一致する作品ページだけで、アフィリエイト URL は開きません。API で価格を取るプラットフォームは対象外です。無い作品にも 200 を返すサービス（ページをブラウザで描くもの）では使えません。',
 						'affilicard'
 					)}
 				/>
