@@ -67,10 +67,14 @@ final class RobotsPolicy {
 	 */
 	public static function rulesFor( string $body, string $productToken = self::PRODUCT_TOKEN ): array {
 		$token = strtolower( $productToken );
-		/** @var array<string, list<array{0: bool, 1: string}>> $byAgent */
-		$byAgent      = array();
-		$agents       = array();
-		$inAgentLines = false;
+		// 規則はグループごとに 1 度だけ持ち、相手（User-agent）はグループの番号で引く
+		// （User-agent 行の数 × 規則の数だけ規則を複製しない）。
+		/** @var list<list<array{0: bool, 1: string}>> $groups */
+		$groups = array();
+		/** @var array<string, array<int, true>> $groupsByAgent */
+		$groupsByAgent = array();
+		$current       = -1;
+		$inAgentLines  = false;
 
 		if ( str_starts_with( $body, "\xEF\xBB\xBF" ) ) {
 			$body = substr( $body, 3 );
@@ -90,10 +94,12 @@ final class RobotsPolicy {
 
 			if ( 'user-agent' === $key ) {
 				if ( ! $inAgentLines ) {
-					$agents = array();
+					// 新しいグループ。規則が 1 つも続かなくてもグループは在る（全部許可）。
+					$groups[] = array();
+					$current  = count( $groups ) - 1;
 				}
 				$inAgentLines = true;
-				$agents[]     = self::agentToken( $value );
+				$groupsByAgent[ self::agentToken( $value ) ][ $current ] = true;
 				continue;
 			}
 			if ( 'allow' !== $key && 'disallow' !== $key ) {
@@ -101,19 +107,20 @@ final class RobotsPolicy {
 				continue;
 			}
 			$inAgentLines = false;
-			foreach ( $agents as $agent ) {
-				// 規則が空でも、そのグループは在る（`Disallow:` だけのグループは「全部許可」）。
-				$byAgent[ $agent ] ??= array();
-				if ( '' !== $value ) {
-					$byAgent[ $agent ][] = array( 'allow' === $key, self::normalisePath( $value ) );
-				}
+			// グループの外の規則と、空の Disallow（と Allow）は規則にならない。
+			if ( $current >= 0 && '' !== $value ) {
+				$groups[ $current ][] = array( 'allow' === $key, self::normalisePath( $value ) );
 			}
 		}
 
-		if ( isset( $byAgent[ $token ] ) ) {
-			return $byAgent[ $token ];
+		$selected = $groupsByAgent[ $token ] ?? $groupsByAgent['*'] ?? array();
+		$rules    = array();
+		foreach ( array_keys( $selected ) as $index ) {
+			foreach ( $groups[ $index ] as $rule ) {
+				$rules[] = $rule;
+			}
 		}
-		return $byAgent['*'] ?? array();
+		return $rules;
 	}
 
 	/**
@@ -143,22 +150,59 @@ final class RobotsPolicy {
 	/**
 	 * パス・パターンの書き方をそろえる（RFC 9309 §2.2.2）。ASCII でない文字はパーセントエンコードし、
 	 * `%xx` の 16 進は大文字にする（`/作品/` と `/%E4%BD%9C%E5%93%81/` を同じものとして比べる）。
+	 * unreserved な ASCII（英数字と `-._~`）のエスケープは元の文字に戻す（`/%70rivate` は `/private`）。
+	 * `%2F` などの予約文字のエスケープは戻さない。
 	 */
 	public static function normalisePath( string $path ): string {
 		$path = (string) preg_replace_callback( '/[\x80-\xFF]/', static fn( array $m ): string => sprintf( '%%%02X', ord( $m[0] ) ), $path );
-		return (string) preg_replace_callback( '/%[0-9a-fA-F]{2}/', static fn( array $m ): string => strtoupper( $m[0] ), $path );
+		return (string) preg_replace_callback(
+			'/%([0-9a-fA-F]{2})/',
+			static function ( array $m ): string {
+				$char = chr( (int) hexdec( $m[1] ) );
+				return 1 === preg_match( '/^[A-Za-z0-9\-._~]$/', $char ) ? $char : '%' . strtoupper( $m[1] );
+			},
+			$path
+		);
 	}
 
 	/**
 	 * パターン（`*` と末尾の `$`）がパスの先頭から一致するか。
+	 *
+	 * 正規表現は使わない（`*` の多いパターンで後戻りの上限に当たり、一致を取りこぼすため）。
+	 * `*` は最後に出たものだけを覚えて戻る、ワイルドカードの照合（長さの積に比例する手間で済む）。
 	 */
 	private static function matches( string $pattern, string $path ): bool {
 		$anchored = str_ends_with( $pattern, '$' );
 		if ( $anchored ) {
 			$pattern = substr( $pattern, 0, -1 );
+		} else {
+			// 先頭一致は、末尾に `*` があるのと同じ。
+			$pattern .= '*';
 		}
-		$regex = '#^' . implode( '.*', array_map( static fn( string $part ): string => preg_quote( $part, '#' ), explode( '*', $pattern ) ) ) . ( $anchored ? '$' : '' ) . '#s';
-		return 1 === preg_match( $regex, $path );
+		$p       = 0;
+		$t       = 0;
+		$star    = -1;
+		$mark    = 0;
+		$patLen  = strlen( $pattern );
+		$pathLen = strlen( $path );
+		while ( $t < $pathLen ) {
+			if ( $p < $patLen && '*' === $pattern[ $p ] ) {
+				$star = $p++;
+				$mark = $t;
+			} elseif ( $p < $patLen && $pattern[ $p ] === $path[ $t ] ) {
+				++$p;
+				++$t;
+			} elseif ( $star >= 0 ) {
+				$p = $star + 1;
+				$t = ++$mark;
+			} else {
+				return false;
+			}
+		}
+		while ( $p < $patLen && '*' === $pattern[ $p ] ) {
+			++$p;
+		}
+		return $p === $patLen;
 	}
 
 	/**

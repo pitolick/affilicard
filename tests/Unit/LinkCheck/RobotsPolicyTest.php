@@ -248,4 +248,31 @@ final class RobotsPolicyTest extends TestCase {
 		$this->assertFalse( RobotsPolicy::isAllowed( 'https://www.example.test/a', self::UA ) );
 		$this->assertCount( 6, $this->requests );
 	}
+
+	public function test_規則の無い最後のグループも在るものとして扱う(): void {
+		$body = "User-agent: *\nDisallow: /\nUser-agent: affilicard-link-check\n";
+		$this->assertSame( array(), RobotsPolicy::rulesFor( $body ) );
+	}
+
+	public function test_UserAgent行が多くても規則を複製しない(): void {
+		$body  = str_repeat( "User-agent: affilicard-link-check\n", 800 );
+		$body .= str_repeat( "Disallow: /a\n", 1000 );
+		$this->assertCount( 1000, RobotsPolicy::rulesFor( $body ) );
+	}
+
+	public function test_unreservedなASCIIのエスケープは戻して比べ、予約文字は戻さない(): void {
+		$this->assertSame( '/private', RobotsPolicy::normalisePath( '/%70rivate' ) );
+		$this->assertSame( '/a%2Fb', RobotsPolicy::normalisePath( '/a%2fb' ) );
+		$this->assertSame( '/a~b', RobotsPolicy::normalisePath( '/a%7Eb' ) );
+		$this->assertFalse( RobotsPolicy::allowedByRules( array( array( false, '/private' ) ), RobotsPolicy::normalisePath( '/%70rivate/x' ) ) );
+	}
+
+	public function test_アスタリスクの多いパターンも取りこぼさない(): void {
+		$pattern = '/' . str_repeat( '*a', 100 ) . '*b$';
+		$this->assertFalse( RobotsPolicy::allowedByRules( array( array( false, $pattern ) ), '/' . str_repeat( 'a', 200 ) . 'b' ) );
+		$this->assertTrue( RobotsPolicy::allowedByRules( array( array( false, $pattern ) ), '/' . str_repeat( 'a', 200 ) . 'c' ) );
+		$this->assertFalse( RobotsPolicy::allowedByRules( array( array( false, '/a*' ) ), '/a' ) );
+		$this->assertFalse( RobotsPolicy::allowedByRules( array( array( false, '/' ) ), '/' ) );
+		$this->assertTrue( RobotsPolicy::allowedByRules( array( array( false, '/a$' ) ), '/ab' ) );
+	}
 }
