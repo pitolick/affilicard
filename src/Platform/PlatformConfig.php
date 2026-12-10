@@ -103,6 +103,8 @@ final class PlatformConfig {
 	 * 作品ページの生存確認（`linkCheck`）は、どのサービスも既定で「確認しない」にする。確かめた範囲では、
 	 * 404 を返す Disney+・Netflix も robots.txt で検索エンジンなど以外のアクセスを断っている（2026-12-10）。
 	 *
+	 * カードの注意文（`cardNote`）は、サービスの規約が載せた記事に文面を求めるもの（U-NEXT）だけ既定に入れる。
+	 *
 	 * 既定値が使われるのは初回有効化時の seed だけで、保存済みのサイトには影響しない。
 	 *
 	 * @return list<PlatformDefinition>
@@ -159,7 +161,10 @@ final class PlatformConfig {
 				'#000000',
 				'#ffffff',
 				priceTtlHours: 24,
-				linkHosts: array( 'video.unext.jp' )
+				linkHosts: array( 'video.unext.jp' ),
+				// U-NEXT のアフィリエイトガイドラインが、U-NEXT を載せた記事に求める注意文。
+				/* translators: Keep {date} as is. It is replaced with the year and month the listing was confirmed. */
+				cardNote: __( '本ページの情報は{date}時点のものです。最新の配信状況はU-NEXTサイトにてご確認ください。', 'affilicard' )
 			),
 			new PlatformDefinition(
 				'hulu',

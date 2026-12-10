@@ -9,6 +9,7 @@ use Affilicard\PostType\ProductPostType;
 use Affilicard\Pricing\LegacyOffer;
 use Affilicard\Pricing\OfferIdentity;
 use Affilicard\Pricing\OfferSelector;
+use Affilicard\Pricing\OfferConfirmedDate;
 use Affilicard\Pricing\OfferStatusReset;
 use Affilicard\Pricing\OfferUrl;
 use Affilicard\Rest\ProductSchema;
@@ -541,7 +542,8 @@ final class ProductRepository implements ProductRepositoryInterface {
 					throw new ProductLockUnavailable( $postId, '', self::withListings( $unsaved ) );
 				}
 
-				$next = OfferStatusReset::forIdentityChanges( self::listingsMeta( $postId ), $listings );
+				$stored = self::listingsMeta( $postId );
+				$next   = OfferConfirmedDate::stamp( $stored, OfferStatusReset::forIdentityChanges( $stored, $listings ), (string) wp_date( 'Y-m-d' ) );
 				// **戻り値は見ない。必ず読み直して確かめる。** `update_post_meta()` の
 				// 戻り値は「入ったかどうか」を表さない——false が「値が変わらなかった」
 				// でも返るのと対称に、**true が「1 バイトも書いていない」でも返る**

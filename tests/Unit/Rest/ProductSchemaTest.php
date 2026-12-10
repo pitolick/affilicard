@@ -864,6 +864,29 @@ final class ProductSchemaTest extends TestCase {
 		$this->assertSame( '', $result[0]['offers'][1]['link_checked_at'] );
 	}
 
+	public function test_確認日は実在する日付だけ残す(): void {
+		$result = ProductSchema::sanitizeListings(
+			array(
+				array(
+					'platform' => 'u-next',
+					'offers'   => array(
+						array(
+							'regular_url'  => 'https://example.test/a',
+							'confirmed_on' => '2026-12-10',
+						),
+						array(
+							'regular_url'  => 'https://example.test/b',
+							'confirmed_on' => '2026-13-01',
+						),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( '2026-12-10', $result[0]['offers'][0]['confirmed_on'] );
+		$this->assertSame( '', $result[0]['offers'][1]['confirmed_on'] );
+	}
+
 	public function test_表示に戻すの印は1のときだけ残す(): void {
 		$result = ProductSchema::sanitizeListings(
 			array(

@@ -46,6 +46,7 @@
 | `Affilicard\LinkCheck\LinkProbe` | 作品ページを HTTP で開いて ALIVE / GONE（404・410）/ UNKNOWN を返す。**開くのは `linkHosts` に一致する作品ページだけで、アフィリエイト URL は開かない**（自己クリックの防止）。転送も同じドメインの中だけ追う。開く前に `RobotsPolicy` で robots.txt を確かめる |
 | `Affilicard\LinkCheck\RobotsPolicy` | サイトの robots.txt（RFC 9309）で、作品ページを開いてよいかを決める。`affilicard-link-check` 宛て→ `*` 宛ての順にグループを選び、最長一致（同じ長さなら Allow）。ホストごとに transient（`affilicard_robots_{md5}`）で 1 日キャッシュ。robots.txt が 4xx なら許可、5xx・429・通信の失敗なら全部禁止（1 時間で読み直す） |
 | `Affilicard\LinkCheck\LinkStatus` | offer の `link_status`（`gone` で `OfferSelector` が選ばない）・`link_gone_count`（2 回続けて無ければ gone）・`link_checked_at` |
+| `Affilicard\Pricing\OfferConfirmedDate` | offer の確認日 `confirmed_on`（`Y-m-d`）。運用者・API の保存で、空なら新しい・URL を変えた購入リンクに今日を入れ、それ以外は前の値を引き継ぐ。プラットフォームの「カードの注意文」（`PlatformDefinition::$cardNote`）の `{date}` を年月にして `CardRenderer` が出す |
 | `Affilicard\Rest\RestController` | `affilicard/v1` 名前空間のルート集約 |
 | `Affilicard\Rest\ProductSchema` | Product CRUD の REST schema + sanitize |
 | `Affilicard\Rest\ProductsController` | `/products` CRUD + search |

@@ -114,4 +114,33 @@ final class PlatformsControllerTest extends TestCase {
 		$this->assertCount( 1, $data );
 		$this->assertSame( 'new-platform', $data[0]['code'] );
 	}
+
+	public function test_update_normalises_card_note_and_saves_it(): void {
+		WP_Mock::userFunction( 'get_option' )->andReturn( array() );
+
+		$saved = null;
+		WP_Mock::userFunction( 'update_option' )
+			->once()
+			->andReturnUsing(
+				function ( $key, $value, $autoload ) use ( &$saved ) {
+					$saved = $value;
+					return true;
+				}
+			);
+
+		$request = new WP_REST_Request( 'PUT', '/affilicard/v1/platforms' );
+		$request->set_param(
+			'platforms',
+			array(
+				array(
+					'code'     => 'u-next',
+					'cardNote' => "本ページの情報は{date}時点のものです。\n最新の配信状況はU-NEXTサイトにてご確認ください。",
+				),
+			)
+		);
+
+		( new PlatformsController() )->update( $request );
+
+		$this->assertSame( '本ページの情報は{date}時点のものです。 最新の配信状況はU-NEXTサイトにてご確認ください。', $saved[0]['cardNote'] );
+	}
 }

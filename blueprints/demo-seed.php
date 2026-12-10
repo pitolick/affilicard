@@ -415,6 +415,11 @@ foreach ( \Affilicard\Platform\PlatformConfig::all() as $definition ) {
 	if ( isset( $vod_templates[ $definition->code ] ) ) {
 		$arr['linkTemplate'] = $vod_templates[ $definition->code ];
 	}
+	if ( 'u-next' === $definition->code ) {
+		// 既定の注意文は新規インストールだけに入るので、既存の設定（空・独自の文）を引き継いでも
+		// デモの説明どおりに見えるよう、既定と同じ文に揃える。
+		$arr['cardNote'] = '本ページの情報は{date}時点のものです。最新の配信状況はU-NEXTサイトにてご確認ください。';
+	}
 	$vod_platforms[] = $arr;
 }
 \Affilicard\Platform\PlatformConfig::save( $vod_platforms );
@@ -599,6 +604,45 @@ $vod_offer      = static function ( int $order, string $regular, string $variant
 		'plan_label'    => $plan_label,
 	);
 };
+// プラットフォームの注意文（cardNote）と購入リンクの確認日（confirmed_on）。
+// U-NEXT は新規インストールの既定で、ガイドラインが求める「本ページの情報は{date}時点のものです。…」を持つ。
+// {date} は U-NEXT の購入リンクの確認日のうちいちばん古いもの（2026-10-03）の年月になる。
+// 注意文の無い Hulu の購入リンクは何も足さない。作品ページ・affiliate_url は架空。
+$p_vod_card_note = $repo->save(
+	array(
+		'title'        => 'サンプル映画（U-NEXT の注意文）',
+		'status'       => 'publish',
+		'product_type' => 'vod',
+		'stock_status' => 'available',
+		'listings'     => array(
+			array(
+				'platform' => 'u-next',
+				'enabled'  => true,
+				'offers'   => array(
+					array(
+						'display_order' => 10,
+						'regular_url'   => 'https://unext.example.test/title/demo0005',
+						'affiliate_url' => 'https://t.example.test/visit.php?a=DEMO-UNEXT-5',
+						'variant_label' => '字幕版',
+						'plan_label'    => '見放題',
+						'confirmed_on'  => '2026-12-10',
+					),
+					array(
+						'display_order' => 20,
+						'regular_url'   => 'https://unext.example.test/title/demo0006',
+						'affiliate_url' => 'https://t.example.test/visit.php?a=DEMO-UNEXT-6',
+						'variant_label' => '吹替版',
+						'plan_label'    => '見放題',
+						'confirmed_on'  => '2026-10-03',
+					),
+				),
+			),
+			$vod_listing( 'hulu', 'https://hulu.example.test/the-card-note', '見放題', 'https://h.example.test/visit?a=DEMO-HULU-NOTE' ),
+		),
+		'extras'       => $vod_extras( '架空 監督', '架空 主演', '2025', 'サンプル配給' ),
+	)
+);
+
 $p_vod_variants = $repo->save(
 	array(
 		'title'        => 'サンプル洋画 バージョンズ',
@@ -733,6 +777,9 @@ $content = implode(
 		'<!-- wp:heading {"level":3} --><h3>作品ページが無くなった購入リンクを出さない（リンクの生存確認）</h3><!-- /wp:heading -->',
 		'<!-- wp:paragraph --><p>一般設定「リンクの生存確認」をオンにすると、API で価格を取らないプラットフォームのうち「確認の方法」を選んだもの（既定ではどれも「確認しない」）の作品ページを定期的に開き、2 回続けて 404・410 だった購入リンクをカードから外します。開くのは作品ページだけで、アフィリエイトの URL と、robots.txt で禁止されたページは開きません。このカードは 3 サービスの購入リンクを持っていますが、Disney+ は 2 回続けて無かった状態なので出ず、Hulu と Netflix（1 回だけ無かった。確かめ直すまでは出す）の 2 行だけが出ます。確認の結果はプレビュー用に再現したものです。</p><!-- /wp:paragraph -->',
 		$block( $p_vod_link_gone ),
+		'<!-- wp:heading {"level":3} --><h3>プラットフォームの注意文（U-NEXT の「○年○月時点」）</h3><!-- /wp:heading -->',
+		'<!-- wp:paragraph --><p>設定 → プラットフォームの「カードの注意文」に文を入れると、そのプラットフォームの購入リンクをカードに出すときだけ、カードの下の注記に 1 行添えます。{date} は購入リンクの「確認日」の年月に置き換わります。U-NEXT には新規インストールの既定で、ガイドラインが求める「本ページの情報は{date}時点のものです。最新の配信状況はU-NEXTサイトにてご確認ください。」が入っています。このカードの U-NEXT は字幕版（確認日 2026-12-10）と吹替版（2026-10-03）の 2 行で、注意文はいちばん古い確認日の「2026年10月時点」で 1 回だけ出ます。確認日は、新しい購入リンクと URL を変えた購入リンクに保存した日が自動で入り、編集画面の「今日確かめた」でも入れられます。同じカードの Hulu には注意文が無いので、Hulu の分は何も足しません。</p><!-- /wp:paragraph -->',
+		$block( $p_vod_card_note ),
 		'<!-- wp:heading {"level":3} --><h3>提供形態は動画配信だけ（対照）</h3><!-- /wp:heading -->',
 		'<!-- wp:paragraph --><p>提供形態（見放題・レンタルなど）は商品タイプ「動画配信」だけが使う項目です。上の動画配信のカードには出ていますが、同じ「見放題」を購入リンクに入れた電子書籍の商品（下）では出ません。商品編集画面でも、動画配信以外では入力欄が出ません（値が残っているときだけ、消せるように出ます）。</p><!-- /wp:paragraph -->',
 		$block( $p_ebook_plan ),

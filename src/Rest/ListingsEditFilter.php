@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Affilicard\Rest;
 
 use Affilicard\PostType\ProductPostType;
+use Affilicard\Pricing\OfferConfirmedDate;
 use Affilicard\Pricing\OfferStatusReset;
 use Affilicard\Repository\ProductRepository;
 use WP_REST_Request;
@@ -89,7 +90,11 @@ final class ListingsEditFilter {
 			// 確認だけが書くので、送られてきた値は捨てる（確かめていない購入リンクを外さない）。
 			$meta = $request->get_param( 'meta' );
 			if ( is_array( $meta ) && is_array( $meta[ ProductPostType::META_LISTINGS ] ?? null ) ) {
-				$meta[ ProductPostType::META_LISTINGS ] = OfferStatusReset::carryLinkStatus( array(), $meta[ ProductPostType::META_LISTINGS ] );
+				$meta[ ProductPostType::META_LISTINGS ] = OfferConfirmedDate::stamp(
+					array(),
+					OfferStatusReset::carryLinkStatus( array(), $meta[ ProductPostType::META_LISTINGS ] ),
+					(string) wp_date( 'Y-m-d' )
+				);
 				$request->set_param( 'meta', $meta );
 			}
 			return $prepared;
@@ -105,9 +110,11 @@ final class ListingsEditFilter {
 			return $prepared;
 		}
 
-		$meta[ ProductPostType::META_LISTINGS ] = OfferStatusReset::forIdentityChanges(
-			ProductRepository::listingsMeta( (int) $prepared->ID ),
-			$listings
+		$stored                                 = ProductRepository::listingsMeta( (int) $prepared->ID );
+		$meta[ ProductPostType::META_LISTINGS ] = OfferConfirmedDate::stamp(
+			$stored,
+			OfferStatusReset::forIdentityChanges( $stored, $listings ),
+			(string) wp_date( 'Y-m-d' )
 		);
 		$request->set_param( 'meta', $meta );
 

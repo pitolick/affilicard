@@ -601,6 +601,24 @@ describe( 'PlatformEditor', () => {
 		);
 	} );
 
+	test( 'カードの注意文を入力すると cardNote を送る', () => {
+		const onChange = jest.fn();
+		render(
+			<PlatformEditor platform={ basePlatform } onChange={ onChange } />
+		);
+		const input = screen.getByLabelText( '注意文' );
+		expect( input.value ).toBe( '' );
+
+		fireEvent.change( input, {
+			target: { value: '本ページの情報は{date}時点のものです。' },
+		} );
+		expect( onChange ).toHaveBeenCalledWith(
+			expect.objectContaining( {
+				cardNote: '本ページの情報は{date}時点のものです。',
+			} )
+		);
+	} );
+
 	test( '作品ページの生存確認の方法は既定で「確認しない」、選ぶと linkCheck を送る', () => {
 		const onChange = jest.fn();
 		render(
