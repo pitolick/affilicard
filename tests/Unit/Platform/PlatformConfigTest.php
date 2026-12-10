@@ -228,6 +228,12 @@ final class PlatformConfigTest extends TestCase {
 		// Prime Video は Amazon Creators API で自動取得に切り替えられる（v4.6.0）。手動のまま始める。
 		$this->assertSame( 'amazon-creators', $by_code['prime-video']->eligibleProvider );
 		$this->assertSame( '', $by_code['u-next']->eligibleProvider );
+
+		// 作品ページの生存確認は、どのサービスも既定で確認しない（確かめた範囲の配信サービスは、
+		// robots.txt で検索エンジンなど以外のアクセスを断っている）。
+		foreach ( $by_code as $code => $def ) {
+			$this->assertSame( 'none', $def->linkCheck, "{$code} の linkCheck" );
+		}
 	}
 
 	public function test_defaults_電子書籍にはリンクテンプレートを持たせない(): void {

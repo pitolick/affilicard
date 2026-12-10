@@ -222,6 +222,10 @@ final class Uninstall {
 		foreach ( array( 'affilicard_account_pause_', 'affilicard_pause_notified_', 'affilicard_api_usage_', 'affilicard_pause_history_', 'affilicard_price_freshness_', 'affilicard_freshness_passes_' ) as $prefix ) {
 			self::deleteOptionsByPrefix( $prefix );
 		}
+		// リンクの生存確認で読んだ robots.txt のキャッシュ（LinkCheck\RobotsPolicy::TRANSIENT_PREFIX の transient）。
+		foreach ( array( '_transient_affilicard_robots_', '_transient_timeout_affilicard_robots_' ) as $prefix ) {
+			self::deleteOptionsByPrefix( $prefix );
+		}
 
 		if ( $canUnschedule ) {
 			as_unschedule_all_actions( '', array(), 'affilicard-sweep' );

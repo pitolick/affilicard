@@ -12,10 +12,12 @@ use Affilicard\Platform\PlatformDefinition;
  * `linkHosts`（サービスのドメイン）に一致するときに限る。ASP の中継 URL（クリックの計測）を開くと
  * 自己クリックになり、ASP の規約に触れる。転送の先も同じドメインの中だけ追う。
  *
+ * **robots.txt で禁止されたページも開かない**（{@see RobotsPolicy}）。転送の先も 1 回ごとに確かめる。
+ *
  * 判定（{@see LinkCheckMethod::HTTP_STATUS}）:
  * - 2xx                         → ALIVE
  * - 404・410                    → GONE
- * - それ以外（403・429・5xx・通信の失敗・ほかのドメインへの転送・転送が多すぎる）→ UNKNOWN（何も変えない）
+ * - それ以外（403・429・5xx・通信の失敗・ほかのドメインへの転送・転送が多すぎる・robots.txt で禁止）→ UNKNOWN（何も変えない）
  */
 final class LinkProbe {
 
@@ -38,15 +40,19 @@ final class LinkProbe {
 			return self::UNKNOWN;
 		}
 
-		$current = $url;
+		$current   = $url;
+		$userAgent = self::userAgent();
 		for ( $hop = 0; $hop <= self::MAX_REDIRECTS; $hop++ ) {
+			if ( ! RobotsPolicy::isAllowed( $current, $userAgent ) ) {
+				return self::UNKNOWN;
+			}
 			$response = wp_remote_get(
 				$current,
 				array(
 					'timeout'             => self::TIMEOUT,
 					// 転送は自分で追う（ほかのドメインへ行かないことを確かめるため）。
 					'redirection'         => 0,
-					'user-agent'          => self::userAgent(),
+					'user-agent'          => $userAgent,
 					// 本文は判定に使わない。大きなページを丸ごと読まない。
 					'limit_response_size' => 65536,
 				)
