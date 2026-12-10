@@ -490,6 +490,41 @@ describe( 'ListingsEditor 購入リンク（offers）', () => {
 		expect( onChange.mock.calls.at( -1 )[ 0 ][ 0 ].offers[ 0 ].confirmed_on ).toBe( todayYmd() );
 	} );
 
+	test( '作品ページ・アフィリエイト URL を変えると、その購入リンクの確認日を空にする', async () => {
+		const onChange = jest.fn();
+		render(
+			<ListingsEditor
+				listings={ listingWithOffers( [
+					{
+						display_order: 100,
+						external_id: 'a',
+						regular_url: 'https://example.test/a',
+						affiliate_url: '',
+						confirmed_on: '2026-10-03',
+					},
+				] ) }
+				platforms={ platforms }
+				onChange={ onChange }
+			/>
+		);
+
+		await userEvent.click( screen.getByRole( 'button', { name: 'a' } ) );
+		fireEvent.change( screen.getByLabelText( 'アフィリエイト URL' ), {
+			target: { value: 'https://t.example.test/a' },
+		} );
+		let offer = onChange.mock.calls.at( -1 )[ 0 ][ 0 ].offers[ 0 ];
+		expect( offer.affiliate_url ).toBe( 'https://t.example.test/a' );
+		expect( offer.confirmed_on ).toBe( '' );
+
+		onChange.mockClear();
+		fireEvent.change( screen.getByLabelText( '通常 URL' ), {
+			target: { value: 'https://example.test/b' },
+		} );
+		offer = onChange.mock.calls.at( -1 )[ 0 ][ 0 ].offers[ 0 ];
+		expect( offer.regular_url ).toBe( 'https://example.test/b' );
+		expect( offer.confirmed_on ).toBe( '' );
+	} );
+
 	test( 'todayYmd はブラウザの日付を YYYY-MM-DD にする', () => {
 		expect( todayYmd( new Date( 2026, 0, 5, 23, 59 ) ) ).toBe( '2026-01-05' );
 	} );

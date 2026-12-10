@@ -798,7 +798,10 @@ function OffersEditor({
 									'affilicard'
 								)}
 								onChange={(v) =>
-									updateOffer(i, { regular_url: v })
+									updateOffer(i, {
+										regular_url: v,
+										confirmed_on: '',
+									})
 								}
 							/>
 							<TextControl
@@ -809,7 +812,10 @@ function OffersEditor({
 									'affilicard'
 								)}
 								onChange={(v) =>
-									updateOffer(i, { affiliate_url: v })
+									updateOffer(i, {
+										affiliate_url: v,
+										confirmed_on: '',
+									})
 								}
 							/>
 							<TextControl
@@ -908,7 +914,7 @@ function OffersEditor({
 									label={__('確認日', 'affilicard')}
 									value={offer.confirmed_on ?? ''}
 									help={__(
-										'この購入リンク（作品ページ・提供形態）を確かめた日。プラットフォームの「カードの注意文」の {date} に年月で出ます（例: ○○年○月時点）。空のまま保存すると、新しい購入リンクと URL を変えた購入リンクには保存した日（サイトのタイムゾーン）が入ります。日付を変えずに URL だけ直したときも保存した日になります。「今日確かめた」はこのブラウザの日付です。',
+										'この購入リンク（作品ページ・提供形態）を確かめた日。プラットフォームの「カードの注意文」の {date} に年月で出ます（例: ○○年○月時点）。空のまま保存すると、新しい購入リンクと URL を変えた購入リンクには保存した日（サイトのタイムゾーン）が入ります。URL を直すと確認日は空に戻ります。「今日確かめた」はこのブラウザの日付です。',
 										'affilicard'
 									)}
 									onChange={(v) =>

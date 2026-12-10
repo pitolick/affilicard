@@ -415,6 +415,10 @@ foreach ( \Affilicard\Platform\PlatformConfig::all() as $definition ) {
 	if ( isset( $vod_templates[ $definition->code ] ) ) {
 		$arr['linkTemplate'] = $vod_templates[ $definition->code ];
 	}
+	if ( 'u-next' === $definition->code && '' === $arr['cardNote'] ) {
+		// 既定の注意文は新規インストールだけに入るので、既存の設定を引き継いだプレビューでも見えるように入れる。
+		$arr['cardNote'] = '本ページの情報は{date}時点のものです。最新の配信状況はU-NEXTサイトにてご確認ください。';
+	}
 	$vod_platforms[] = $arr;
 }
 \Affilicard\Platform\PlatformConfig::save( $vod_platforms );
@@ -602,7 +606,7 @@ $vod_offer      = static function ( int $order, string $regular, string $variant
 // プラットフォームの注意文（cardNote）と購入リンクの確認日（confirmed_on）。
 // U-NEXT は新規インストールの既定で、ガイドラインが求める「本ページの情報は{date}時点のものです。…」を持つ。
 // {date} は U-NEXT の購入リンクの確認日のうちいちばん古いもの（2026-10-03）の年月になる。
-// 注意文の無い Hulu の購入リンクは何も足さない。affiliate_url は架空。
+// 注意文の無い Hulu の購入リンクは何も足さない。作品ページ・affiliate_url は架空。
 $p_vod_card_note = $repo->save(
 	array(
 		'title'        => 'サンプル映画（U-NEXT の注意文）',
@@ -616,7 +620,7 @@ $p_vod_card_note = $repo->save(
 				'offers'   => array(
 					array(
 						'display_order' => 10,
-						'regular_url'   => 'https://video.unext.jp/title/SID0000005',
+						'regular_url'   => 'https://unext.example.test/title/demo0005',
 						'affiliate_url' => 'https://t.example.test/visit.php?a=DEMO-UNEXT-5',
 						'variant_label' => '字幕版',
 						'plan_label'    => '見放題',
@@ -624,7 +628,7 @@ $p_vod_card_note = $repo->save(
 					),
 					array(
 						'display_order' => 20,
-						'regular_url'   => 'https://video.unext.jp/title/SID0000006',
+						'regular_url'   => 'https://unext.example.test/title/demo0006',
 						'affiliate_url' => 'https://t.example.test/visit.php?a=DEMO-UNEXT-6',
 						'variant_label' => '吹替版',
 						'plan_label'    => '見放題',
