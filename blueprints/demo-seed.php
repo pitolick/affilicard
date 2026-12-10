@@ -415,8 +415,9 @@ foreach ( \Affilicard\Platform\PlatformConfig::all() as $definition ) {
 	if ( isset( $vod_templates[ $definition->code ] ) ) {
 		$arr['linkTemplate'] = $vod_templates[ $definition->code ];
 	}
-	if ( 'u-next' === $definition->code && '' === $arr['cardNote'] ) {
-		// 既定の注意文は新規インストールだけに入るので、既存の設定を引き継いだプレビューでも見えるように入れる。
+	if ( 'u-next' === $definition->code ) {
+		// 既定の注意文は新規インストールだけに入るので、既存の設定（空・独自の文）を引き継いでも
+		// デモの説明どおりに見えるよう、既定と同じ文に揃える。
 		$arr['cardNote'] = '本ページの情報は{date}時点のものです。最新の配信状況はU-NEXTサイトにてご確認ください。';
 	}
 	$vod_platforms[] = $arr;
@@ -636,7 +637,7 @@ $p_vod_card_note = $repo->save(
 					),
 				),
 			),
-			$vod_listing( 'hulu', 'https://www.hulu.jp/the-card-note', '見放題' ),
+			$vod_listing( 'hulu', 'https://hulu.example.test/the-card-note', '見放題', 'https://h.example.test/visit?a=DEMO-HULU-NOTE' ),
 		),
 		'extras'       => $vod_extras( '架空 監督', '架空 主演', '2025', 'サンプル配給' ),
 	)
