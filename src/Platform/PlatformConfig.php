@@ -3,8 +3,6 @@ declare(strict_types=1);
 
 namespace Affilicard\Platform;
 
-use Affilicard\LinkCheck\LinkCheckMethod;
-
 /**
  * `affilicard_platforms` オプションを読み書きする。
  *
@@ -101,6 +99,9 @@ final class PlatformConfig {
 	 *
 	 * `linkHosts` はサービスのドメインなので既定に入れるが、`linkTemplate` はトラッキング ID を含みサイトごとに
 	 * 違うため空にする（管理者が設定画面で入れる）。
+	 *
+	 * 作品ページの生存確認（`linkCheck`）は、どのサービスも既定で「確認しない」にする。確かめた範囲では、
+	 * 404 を返す Disney+・Netflix も robots.txt で検索エンジンなど以外のアクセスを断っている（2026-12-10）。
 	 *
 	 * 既定値が使われるのは初回有効化時の seed だけで、保存済みのサイトには影響しない。
 	 *
@@ -211,9 +212,7 @@ final class PlatformConfig {
 				'#01147c',
 				'#ffffff',
 				priceTtlHours: 24,
-				linkHosts: array( 'disneyplus.com' ),
-				// 無い作品のページに 404 を返す（2026-12-09 に確認。#199）
-				linkCheck: LinkCheckMethod::HTTP_STATUS
+				linkHosts: array( 'disneyplus.com' )
 			),
 			new PlatformDefinition(
 				'abema',
@@ -266,9 +265,7 @@ final class PlatformConfig {
 				'#ffffff',
 				priceTtlHours: 24,
 				linkHosts: array( 'netflix.com' ),
-				affiliate: false,
-				// 無い作品のページに 404 を返す（2026-12-09 に確認。#199）
-				linkCheck: LinkCheckMethod::HTTP_STATUS
+				affiliate: false
 			),
 		);
 	}

@@ -5,6 +5,7 @@ namespace Affilicard\Tests\Unit\LinkCheck;
 
 use Affilicard\LinkCheck\LinkCheckMethod;
 use Affilicard\LinkCheck\LinkProbe;
+use Affilicard\LinkCheck\RobotsPolicy;
 use WP_Mock;
 use WP_Mock\Tools\TestCase;
 
@@ -18,11 +19,33 @@ final class LinkProbeTest extends TestCase {
 	/** @var list<array<string, mixed>|\WP_Error> */
 	private array $responses = array();
 
+	/** @var array<string, mixed> robots.txt のキャッシュ（transient の代わり）。 */
+	private array $transients = array();
+
+	/** @var mixed robots.txt のキャッシュが無いホストに返す値（false なら robots.txt を読みに行く）。 */
+	private mixed $robotsDefault = null;
+
 	public function setUp(): void {
 		parent::setUp();
 		WP_Mock::setUp();
-		$this->requests  = array();
-		$this->responses = array();
+		$this->requests      = array();
+		$this->responses     = array();
+		$this->transients    = array();
+		$this->robotsDefault = array(
+			'mode'  => 'allow_all',
+			'rules' => array(),
+		);
+		// 既定では robots.txt を読み済みで「制限なし」とする（robots.txt の取得をリクエストに数えない）。
+		WP_Mock::userFunction( 'get_transient' )->andReturnUsing(
+			fn( string $key ) => $this->transients[ $key ] ?? $this->robotsDefault
+		);
+		WP_Mock::userFunction( 'set_transient' )->andReturnUsing(
+			function ( string $key, $value ) {
+				$this->transients[ $key ] = $value;
+				return true;
+			}
+		);
+		WP_Mock::userFunction( 'wp_remote_retrieve_body' )->andReturnUsing( static fn( $r ) => $r['body'] ?? '' );
 		WP_Mock::userFunction( 'wp_remote_get' )->andReturnUsing(
 			function ( string $url, array $args ) {
 				$this->requests[] = array( $url, $args );
@@ -60,6 +83,50 @@ final class LinkProbeTest extends TestCase {
 		$args = $this->requests[0][1];
 		$this->assertSame( 0, $args['redirection'] );
 		$this->assertStringStartsWith( 'affilicard-link-check/', $args['user-agent'] );
+	}
+
+	public function test_robotstxtで禁止されたページは開かない(): void {
+		$this->transients[ RobotsPolicy::TRANSIENT_PREFIX . md5( 'https://www.disneyplus.com' ) ] = array(
+			'mode'  => 'rules',
+			'rules' => array( array( false, '/' ) ),
+		);
+		$this->respond( array() );
+		$this->assertSame( LinkProbe::UNKNOWN, LinkProbe::probe( 'https://www.disneyplus.com/a', self::HOSTS ) );
+		$this->assertSame( array(), $this->requests );
+	}
+
+	public function test_robotstxtを読んでから作品ページを開く(): void {
+		$this->robotsDefault = false;
+		$this->respond(
+			array(
+				array(
+					'code' => 200,
+					'body' => "User-agent: *\nDisallow: /private\n",
+				),
+				array( 'code' => 404 ),
+			)
+		);
+		$this->assertSame( LinkProbe::GONE, LinkProbe::probe( 'https://www.disneyplus.com/a', self::HOSTS ) );
+		$this->assertSame( 'https://www.disneyplus.com/robots.txt', $this->requests[0][0] );
+		$this->assertStringStartsWith( 'affilicard-link-check/', $this->requests[0][1]['user-agent'] );
+		$this->assertSame( 'https://www.disneyplus.com/a', $this->requests[1][0] );
+	}
+
+	public function test_転送の先がrobotstxtで禁止なら開かない(): void {
+		$this->transients[ RobotsPolicy::TRANSIENT_PREFIX . md5( 'https://www.disneyplus.com' ) ] = array(
+			'mode'  => 'rules',
+			'rules' => array( array( false, '/ja-jp/' ) ),
+		);
+		$this->respond(
+			array(
+				array(
+					'code'    => 301,
+					'headers' => array( 'location' => '/ja-jp/browse/entity-2' ),
+				),
+			)
+		);
+		$this->assertSame( LinkProbe::UNKNOWN, LinkProbe::probe( 'https://www.disneyplus.com/a', self::HOSTS ) );
+		$this->assertCount( 1, $this->requests );
 	}
 
 	public function test_404と410は無い(): void {
