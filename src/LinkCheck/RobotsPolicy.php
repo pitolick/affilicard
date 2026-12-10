@@ -168,41 +168,41 @@ final class RobotsPolicy {
 	/**
 	 * パターン（`*` と末尾の `$`）がパスの先頭から一致するか。
 	 *
-	 * 正規表現は使わない（`*` の多いパターンで後戻りの上限に当たり、一致を取りこぼすため）。
-	 * `*` は最後に出たものだけを覚えて戻る、ワイルドカードの照合（長さの積に比例する手間で済む）。
+	 * 正規表現も、1 文字ずつの巻き戻しも使わない（`*` の多いパターンで後戻りの上限に当たったり、
+	 * 時間がかかりすぎたりするため）。`*` で区切った固定の文字列を、前から順に strpos で探す
+	 * （いちばん左で見つかった位置で進めてよい。後ろの文字列が見つかる余地はそれで最大になる）。
 	 */
 	private static function matches( string $pattern, string $path ): bool {
 		$anchored = str_ends_with( $pattern, '$' );
 		if ( $anchored ) {
 			$pattern = substr( $pattern, 0, -1 );
-		} else {
-			// 先頭一致は、末尾に `*` があるのと同じ。
-			$pattern .= '*';
 		}
-		$p       = 0;
-		$t       = 0;
-		$star    = -1;
-		$mark    = 0;
-		$patLen  = strlen( $pattern );
-		$pathLen = strlen( $path );
-		while ( $t < $pathLen ) {
-			if ( $p < $patLen && '*' === $pattern[ $p ] ) {
-				$star = $p++;
-				$mark = $t;
-			} elseif ( $p < $patLen && $pattern[ $p ] === $path[ $t ] ) {
-				++$p;
-				++$t;
-			} elseif ( $star >= 0 ) {
-				$p = $star + 1;
-				$t = ++$mark;
-			} else {
+		$parts = explode( '*', $pattern );
+		$first = (string) array_shift( $parts );
+		if ( ! str_starts_with( $path, $first ) ) {
+			return false;
+		}
+		if ( array() === $parts ) {
+			// `*` が無い: 先頭一致（`$` があれば完全一致）。
+			return ! $anchored || $path === $first;
+		}
+		$pos  = strlen( $first );
+		$last = (string) array_pop( $parts );
+		foreach ( $parts as $part ) {
+			if ( '' === $part ) {
+				continue;
+			}
+			$found = strpos( $path, $part, $pos );
+			if ( false === $found ) {
 				return false;
 			}
+			$pos = $found + strlen( $part );
 		}
-		while ( $p < $patLen && '*' === $pattern[ $p ] ) {
-			++$p;
+		if ( $anchored ) {
+			// 最後の文字列は URL の終わりに来る（それまでの一致と重ならない）。
+			return strlen( $path ) - strlen( $last ) >= $pos && str_ends_with( $path, $last );
 		}
-		return $p === $patLen;
+		return '' === $last || false !== strpos( $path, $last, $pos );
 	}
 
 	/**

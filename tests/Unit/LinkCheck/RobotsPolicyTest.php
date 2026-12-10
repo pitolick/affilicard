@@ -275,4 +275,32 @@ final class RobotsPolicyTest extends TestCase {
 		$this->assertFalse( RobotsPolicy::allowedByRules( array( array( false, '/' ) ), '/' ) );
 		$this->assertTrue( RobotsPolicy::allowedByRules( array( array( false, '/a$' ) ), '/ab' ) );
 	}
+
+	public function test_一致しない長いパスでも照合は速い(): void {
+		$rules = array_fill( 0, 500, array( false, '/*' . str_repeat( 'a', 1024 ) . 'b$' ) );
+		$path  = '/' . str_repeat( 'a', 2048 ) . 'c';
+		$start = microtime( true );
+		$this->assertTrue( RobotsPolicy::allowedByRules( $rules, $path ) );
+		$this->assertLessThan( 1.0, microtime( true ) - $start );
+	}
+
+	public function test_ワイルドカードの照合の細かい場合(): void {
+		$cases = array(
+			array( '/a*b', '/axxb', true ),
+			array( '/a*b', '/axxbyy', true ),
+			array( '/a*b$', '/axxbyy', false ),
+			array( '/a*b$', '/ab', true ),
+			array( '/a*b*c$', '/abc', true ),
+			array( '/a*b*c$', '/acb', false ),
+			array( '/ab*b$', '/ab', false ),
+			array( '/*', '/', true ),
+			array( '*', '/x', true ),
+			array( '/x$', '/x', true ),
+			array( '/x$', '/xy', false ),
+			array( '/a**b', '/ab', true ),
+		);
+		foreach ( $cases as list( $pattern, $path, $disallowed ) ) {
+			$this->assertSame( ! $disallowed, RobotsPolicy::allowedByRules( array( array( false, $pattern ) ), $path ), "{$pattern} / {$path}" );
+		}
+	}
 }
