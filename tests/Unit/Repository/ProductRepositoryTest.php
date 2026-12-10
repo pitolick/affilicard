@@ -1214,6 +1214,50 @@ final class ProductRepositoryTest extends TestCase {
 	}
 
 	/**
+	 * 確認日（confirmed_on）: 新しい購入リンクには今日、URL が同じ既存の購入リンクは保存前の日付を引き継ぐ。
+	 */
+	public function test_saveMetaは新しい購入リンクに確認日を入れ既存の確認日を引き継ぐ(): void {
+		WP_Mock::userFunction( 'wp_date' )->andReturn( '2026-12-10' );
+		$stored = array(
+			array(
+				'platform' => 'u-next',
+				'offers'   => array(
+					array(
+						'external_id'   => 'SID1',
+						'regular_url'   => 'https://video.unext.jp/title/SID1',
+						'affiliate_url' => 'https://aff.example/1',
+						'confirmed_on'  => '2026-11-01',
+					),
+				),
+			),
+		);
+
+		$saved = $this->saveMetaAndCaptureListings(
+			$stored,
+			array(
+				array(
+					'platform' => 'u-next',
+					'offers'   => array(
+						array(
+							'external_id'   => 'SID1',
+							'regular_url'   => 'https://video.unext.jp/title/SID1',
+							'affiliate_url' => 'https://aff.example/1',
+						),
+						array(
+							'external_id'   => 'SID2',
+							'regular_url'   => 'https://video.unext.jp/title/SID2',
+							'affiliate_url' => 'https://aff.example/2',
+						),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( '2026-11-01', $saved[0]['offers'][0]['confirmed_on'] );
+		$this->assertSame( '2026-12-10', $saved[0]['offers'][1]['confirmed_on'] );
+	}
+
+	/**
 	 * 身元が変わっていない購入リンクは触らない。
 	 *
 	 * ここを触ると、恒久失敗した購入リンクが保存のたびに生き返り、廃盤 SKU への

@@ -469,16 +469,17 @@ final class CardRenderer {
 	 *
 	 * `{date}` は、そのプラットフォームでカードに出している購入リンクの確認日（`confirmed_on`）のうち
 	 * **いちばん古いもの**の年月にする（新しい方に合わせると、確かめていない購入リンクまで新しい時点に見える）。
-	 * 確認日の無い購入リンク（この項目より前に作ったもの）しか無ければ、商品の更新日を使う。
-	 * どちらも無いのに `{date}` を含む注意文は出さない（時点の無い「○○時点」を出さない）。
+	 * 確認日の無い購入リンク（この項目より前に作ったもの）は、商品の更新日を確認日の代わりにする。
+	 * どちらも無い購入リンクがあれば `{date}` を含む注意文は出さない（時点の無い「○○時点」を出さない）。
 	 * 同じ文面は 1 回だけ出す。
 	 *
 	 * @param list<array{listing: array<string, mixed>, offer: array<string, mixed>, platform: PlatformDefinition}> $entries  visibleListings() の戻り
 	 * @param string                                                                                                $modified 商品の更新日時（post_modified・`Y-m-d H:i:s`）
 	 */
 	private function renderPlatformNotes( array $entries, string $modified ): string {
-		$dates = array();
-		$order = array();
+		$fallback = OfferConfirmedDate::normalise( substr( trim( $modified ), 0, 10 ) );
+		$dates    = array();
+		$order    = array();
 		foreach ( $entries as $entry ) {
 			$platform = $entry['platform'];
 			if ( '' === $platform->cardNote ) {
@@ -489,24 +490,22 @@ final class CardRenderer {
 				$order[ $code ] = $platform;
 				$dates[ $code ] = array();
 			}
-			$date = OfferConfirmedDate::normalise( $entry['offer'][ OfferConfirmedDate::FIELD ] ?? '' );
-			if ( '' !== $date ) {
-				$dates[ $code ][] = $date;
-			}
+			// 確認日の無い購入リンクは商品の更新日で代える（確認日のある購入リンクと並んでも、古い方を拾うため）。
+			$date             = OfferConfirmedDate::normalise( $entry['offer'][ OfferConfirmedDate::FIELD ] ?? '' );
+			$dates[ $code ][] = '' !== $date ? $date : $fallback;
 		}
 
-		$fallback = OfferConfirmedDate::normalise( substr( trim( $modified ), 0, 10 ) );
-		$texts    = array();
+		$texts = array();
 		foreach ( $order as $code => $platform ) {
-			$known = $dates[ $code ];
+			$known = array_values( array_filter( $dates[ $code ], static fn( string $d ): bool => '' !== $d ) );
 			sort( $known );
-			$date = array() !== $known ? $known[0] : $fallback;
 			$note = $platform->cardNote;
 			if ( str_contains( $note, PlatformDefinition::PLACEHOLDER_DATE ) ) {
-				if ( '' === $date ) {
+				if ( array() === $known || count( $known ) !== count( $dates[ $code ] ) ) {
+					// 時点の分からない購入リンクがある（確認日も商品の更新日も無い）。時点の無い「○○時点」は出さない。
 					continue;
 				}
-				$note = str_replace( PlatformDefinition::PLACEHOLDER_DATE, OfferConfirmedDate::yearMonth( $date ), $note );
+				$note = str_replace( PlatformDefinition::PLACEHOLDER_DATE, self::yearMonth( $known[0] ), $note );
 			}
 			$texts[ $note ] = true;
 		}
@@ -516,6 +515,19 @@ final class CardRenderer {
 			$html .= '<li class="affilicard-card__note affilicard-card__platform-note">' . esc_html( (string) $text ) . '</li>';
 		}
 		return $html;
+	}
+
+	/**
+	 * 確認日（`Y-m-d`）を注意文の `{date}` の形（既定「2026年12月」）にする。書式は翻訳で変えられる。
+	 */
+	private static function yearMonth( string $date ): string {
+		[ $year, $month ] = array_map( 'intval', explode( '-', $date ) );
+		return sprintf(
+			/* translators: 1: year, 2: month. The {date} of a platform's card note. */
+			(string) __( '%1$d年%2$d月', 'affilicard' ),
+			$year,
+			$month
+		);
 	}
 
 	/**

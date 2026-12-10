@@ -20,7 +20,12 @@ use Affilicard\Util\ScalarField;
  *   → 保存前の確認日を引き継ぐ（確認日を知らない書き手の保存で消さない）
  * - 無い（新しい購入リンク）、または URL が変わった → 今日
  *
- * 確認日が送られてきたら（編集画面の日付・「今日確かめた」）、その値を使う。
+ * 確認日が送られてきたら（編集画面の日付・「今日確かめた」）、その値を使う。ただし保存前と同じ日付のまま
+ * URL だけが変わっていたら今日にする（編集画面は読み込んだ確認日をそのまま送り返すため、URL を直しただけの
+ * 保存でも確認日が届く）。
+ *
+ * 自動作成（{@see \Affilicard\AutoCreate\ProductAutoCreator}）も saveMeta() を通るので、API で見つけて
+ * 作った購入リンクには作った日が入る（その日にストアに在ったことは API で確かめている）。
  * 価格の取得（{@see \Affilicard\Cron\ListingRefresher}）はこの層を通らないので、確認日を動かさない
  * （取得は配信を確かめたことにならない）。
  *
@@ -42,18 +47,6 @@ final class OfferConfirmedDate {
 			return '';
 		}
 		return checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) ? $value : '';
-	}
-
-	/**
-	 * 確認日を「Y年n月」にする（カードの注意文の `{date}`）。日付でなければ空文字。
-	 */
-	public static function yearMonth( string $date ): string {
-		$date = self::normalise( $date );
-		if ( '' === $date ) {
-			return '';
-		}
-		[ $year, $month ] = explode( '-', $date );
-		return sprintf( '%d年%d月', (int) $year, (int) $month );
 	}
 
 	/**
@@ -94,15 +87,26 @@ final class OfferConfirmedDate {
 				if ( ! is_array( $offer ) ) {
 					continue;
 				}
-				if ( '' !== self::normalise( $offer[ self::FIELD ] ?? '' ) ) {
+				$previous = $known[ $platform ][ OfferIdentity::of( $offer ) ] ?? null;
+				$sent     = self::normalise( $offer[ self::FIELD ] ?? '' );
+				if ( '' !== $sent ) {
+					// 送られた確認日は使う。ただし保存前と同じ日付のまま URL だけ変わったときは、
+					// 編集画面が読み込んだ値を送り返しただけ（URL を直しても確認日を触っていない）なので今日にする。
+					$unchanged = ! is_array( $previous )
+						|| self::normalise( $previous[ self::FIELD ] ?? '' ) !== $sent
+						|| self::sameUrls( $previous, $offer );
+					if ( $unchanged ) {
+						continue;
+					}
+					$offers[ $offerIndex ][ self::FIELD ] = $today;
+					$changed                              = true;
 					continue;
 				}
 				if ( '' === trim( ScalarField::string( $offer, 'regular_url' ) ) && '' === trim( ScalarField::string( $offer, 'affiliate_url' ) ) ) {
 					// リンクの無い行（入力途中など）は確かめたものがない。
 					continue;
 				}
-				$previous = $known[ $platform ][ OfferIdentity::of( $offer ) ] ?? null;
-				$date     = $today;
+				$date = $today;
 				if ( is_array( $previous ) && self::sameUrls( $previous, $offer ) ) {
 					$date = self::normalise( $previous[ self::FIELD ] ?? '' );
 					if ( '' === $date ) {

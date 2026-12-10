@@ -160,10 +160,11 @@ export function PlatformEditor({ platform, onChange, initialOpen = false }) {
 				</h4>
 				<TextControl
 					label={__('注意文', 'affilicard')}
+					maxLength={300}
 					value={platform.cardNote ?? ''}
 					onChange={(v) => update({ cardNote: v })}
 					help={__(
-						'このプラットフォームの購入リンクをカードに出すとき、カードの下の注記に 1 行添えます（空なら出しません）。{date} は購入リンクの確認日の年月（例: 2026年12月）に置き換わります。サービスの規約が「○年○月時点の情報です」などの文を求めるときに使います。タグは使えません（300 文字まで）。',
+						'このプラットフォームの購入リンクをカードに出すとき、カードの下の注記に 1 行添えます（空なら出しません）。{date} は購入リンクの確認日の年月（例: 2026年12月）に置き換わります。サービスの規約が「○年○月時点の情報です」などの文を求めるときに使います。1 行で出します（300 文字まで）。',
 						'affilicard'
 					)}
 				/>

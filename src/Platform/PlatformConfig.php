@@ -163,6 +163,7 @@ final class PlatformConfig {
 				priceTtlHours: 24,
 				linkHosts: array( 'video.unext.jp' ),
 				// U-NEXT のアフィリエイトガイドラインが、U-NEXT を載せた記事に求める注意文。
+				/* translators: Keep {date} as is. It is replaced with the year and month the listing was confirmed. */
 				cardNote: __( '本ページの情報は{date}時点のものです。最新の配信状況はU-NEXTサイトにてご確認ください。', 'affilicard' )
 			),
 			new PlatformDefinition(

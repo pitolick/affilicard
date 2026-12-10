@@ -225,17 +225,16 @@ final class PlatformDefinition {
 	}
 
 	/**
-	 * カードの注意文を正規化する。文字列以外は空、タグを除いて改行などの空白を詰め（1 行の注記として出す）、
+	 * カードの注意文を正規化する。文字列以外は空、改行などの空白を詰め（1 行の注記として出す）、
 	 * 前後の空白を落として {@see self::CARD_NOTE_MAX_LENGTH} 文字で切る。
 	 */
 	public static function normaliseCardNote( mixed $value ): string {
 		if ( ! is_string( $value ) ) {
 			return '';
 		}
-		// sanitize_text_field() と同じく、タグを除いて空白（改行・タブ）を 1 つの空白に詰める。
-		// WP 関数に頼らないのは、option を読むだけの箇所（PlatformConfig::all()）でも通るため。
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.strip_tags_strip_tags -- WP 関数を呼ばない（上の理由）。出力は esc_html で逃がす。
-		$note = trim( (string) preg_replace( '/\s+/u', ' ', strip_tags( $value ) ) );
+		// 空白（改行・タブ）を 1 つの空白に詰める。タグは除かない（「初回<2回目」のような文を壊さない）。
+		// 出力はカードでも管理画面でも文字として逃がす（esc_html・React）。
+		$note = trim( (string) preg_replace( '/\s+/u', ' ', $value ) );
 		return mb_substr( $note, 0, self::CARD_NOTE_MAX_LENGTH );
 	}
 

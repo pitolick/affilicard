@@ -32,11 +32,6 @@ final class OfferConfirmedDateTest extends TestCase {
 		$this->assertSame( '', OfferConfirmedDate::normalise( null ) );
 	}
 
-	public function test_年月にする(): void {
-		$this->assertSame( '2026年1月', OfferConfirmedDate::yearMonth( '2026-01-05' ) );
-		$this->assertSame( '', OfferConfirmedDate::yearMonth( 'x' ) );
-	}
-
 	public function test_新しい購入リンクには今日を入れる(): void {
 		$got = OfferConfirmedDate::stamp(
 			array(),
@@ -118,6 +113,74 @@ final class OfferConfirmedDateTest extends TestCase {
 		);
 
 		$this->assertSame( self::TODAY, $got[0]['offers'][0]['confirmed_on'] );
+	}
+
+	public function test_保存前と同じ確認日のままURLだけ変えたら今日にする(): void {
+		// 編集画面は読み込んだ確認日をそのまま送り返すので、URL を直しただけでも確認日が届く。
+		$stored = array(
+			self::listing(
+				array(
+					'external_id'   => 'SID1',
+					'regular_url'   => 'https://video.unext.jp/title/SID1',
+					'affiliate_url' => 'https://aff.example/1',
+					'confirmed_on'  => '2026-11-01',
+				)
+			),
+		);
+		$got    = OfferConfirmedDate::stamp(
+			$stored,
+			array(
+				self::listing(
+					array(
+						'external_id'   => 'SID1',
+						'regular_url'   => 'https://video.unext.jp/title/SID1',
+						'affiliate_url' => 'https://aff.example/2',
+						'confirmed_on'  => '2026-11-01',
+					)
+				),
+			),
+			self::TODAY
+		);
+
+		$this->assertSame( self::TODAY, $got[0]['offers'][0]['confirmed_on'] );
+	}
+
+	public function test_URLを変えても確認日を書き換えて送ったらその日を使う(): void {
+		$stored = array(
+			self::listing(
+				array(
+					'external_id'   => 'SID1',
+					'affiliate_url' => 'https://aff.example/1',
+					'confirmed_on'  => '2026-11-01',
+				)
+			),
+		);
+		$got    = OfferConfirmedDate::stamp(
+			$stored,
+			array(
+				self::listing(
+					array(
+						'external_id'   => 'SID1',
+						'affiliate_url' => 'https://aff.example/2',
+						'confirmed_on'  => '2026-11-20',
+					)
+				),
+			),
+			self::TODAY
+		);
+
+		$this->assertSame( '2026-11-20', $got[0]['offers'][0]['confirmed_on'] );
+	}
+
+	public function test_URLが同じなら送られた保存前の確認日をそのまま使う(): void {
+		$offer = array(
+			'external_id'   => 'SID1',
+			'affiliate_url' => 'https://aff.example/1',
+			'confirmed_on'  => '2026-11-01',
+		);
+		$got   = OfferConfirmedDate::stamp( array( self::listing( $offer ) ), array( self::listing( $offer ) ), self::TODAY );
+
+		$this->assertSame( '2026-11-01', $got[0]['offers'][0]['confirmed_on'] );
 	}
 
 	public function test_確認日の無い既存の購入リンクは触らなければ空のまま(): void {

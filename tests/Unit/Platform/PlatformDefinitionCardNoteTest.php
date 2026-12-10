@@ -32,14 +32,14 @@ final class PlatformDefinitionCardNoteTest extends TestCase {
 		$this->assertSame( '本ページの情報は{date}時点のものです。', PlatformDefinition::fromArray( $definition->toArray() )->cardNote );
 	}
 
-	public function test_タグと改行を除き長さを切る(): void {
+	public function test_改行を詰めて長さを切り_山かっこは残す(): void {
 		$definition = PlatformDefinition::fromArray(
 			array(
 				'code'     => 'u-next',
-				'cardNote' => "<b>注意</b>\n文",
+				'cardNote' => " 初回<2回目\n\t文 ",
 			)
 		);
-		$this->assertSame( '注意 文', $definition->cardNote );
+		$this->assertSame( '初回<2回目 文', $definition->cardNote );
 
 		$long = PlatformDefinition::fromArray(
 			array(

@@ -17,7 +17,7 @@ final class CardRendererPlatformNoteTest extends TestCase {
 
 	protected function setUp(): void {
 		WP_Mock::setUp();
-		WP_Mock::passthruFunction( 'esc_html' );
+		WP_Mock::userFunction( 'esc_html' )->andReturnUsing( static fn( $v ) => htmlspecialchars( (string) $v, ENT_QUOTES ) );
 		WP_Mock::passthruFunction( 'esc_attr' );
 		WP_Mock::passthruFunction( 'esc_url' );
 		WP_Mock::passthruFunction( 'esc_url_raw' );
@@ -117,6 +117,49 @@ final class CardRendererPlatformNoteTest extends TestCase {
 		);
 
 		$this->assertStringContainsString( '2026年9月時点', $html );
+	}
+
+	public function test_確認日の無い購入リンクが混ざれば商品の更新日も比べて古い方を使う(): void {
+		$html = ( new CardRenderer() )->render(
+			self::product(
+				array(
+					'u-next' => array(
+						self::offer( 'SID1', '2026-12-10', '字幕版' ),
+						self::offer( 'SID2', '', '吹替版' ),
+					),
+				),
+				'2026-08-15 09:00:00'
+			),
+			self::platforms()
+		);
+
+		$this->assertStringContainsString( '2026年8月時点', $html );
+	}
+
+	public function test_時点の分からない購入リンクが混ざればdateを含む注意文は出さない(): void {
+		$html = ( new CardRenderer() )->render(
+			self::product(
+				array(
+					'u-next' => array(
+						self::offer( 'SID1', '2026-12-10', '字幕版' ),
+						self::offer( 'SID2', 'not-a-date', '吹替版' ),
+					),
+				),
+				''
+			),
+			self::platforms()
+		);
+
+		$this->assertStringNotContainsString( 'affilicard-card__platform-note', $html );
+	}
+
+	public function test_注意文はエスケープして出す(): void {
+		$html = ( new CardRenderer() )->render(
+			self::product( array( 'u-next' => array( self::offer( 'SID1', '2026-12-10' ) ) ) ),
+			self::platforms( 'A & B "<x>" {date}' )
+		);
+
+		$this->assertStringContainsString( '>A &amp; B &quot;&lt;x&gt;&quot; 2026年12月</li>', $html );
 	}
 
 	public function test_日付がどこにも無ければdateを含む注意文は出さない(): void {
