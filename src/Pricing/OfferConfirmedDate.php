@@ -76,7 +76,7 @@ final class OfferConfirmedDate {
 			$platform = ScalarField::string( $listing, 'platform' );
 			foreach ( LegacyOffer::offersWithFallback( $listing ) as $offer ) {
 				if ( is_array( $offer ) ) {
-					$known[ $platform ][ OfferIdentity::of( $offer ) ] = $offer;
+					$known[ $platform ][ self::identity( $offer ) ] = $offer;
 				}
 			}
 		}
@@ -92,7 +92,7 @@ final class OfferConfirmedDate {
 				if ( ! is_array( $offer ) ) {
 					continue;
 				}
-				$previous = $known[ $platform ][ OfferIdentity::of( $offer ) ] ?? null;
+				$previous = $known[ $platform ][ self::identity( $offer ) ] ?? null;
 				$sent     = self::normalise( $offer[ self::FIELD ] ?? '' );
 				if ( '' !== $sent ) {
 					// 送られた確認日は使う。ただし保存前と同じ日付のまま URL だけ変わったときは、
@@ -127,6 +127,21 @@ final class OfferConfirmedDate {
 			}
 		}
 		return $incoming;
+	}
+
+	/**
+	 * 突き合わせ用の身元。保存時に前後の空白が落ちる（external_id は sanitize_text_field、URL は esc_url_raw）ので、
+	 * sanitize 前の入力（ブロックエディタの経路）でも保存済みの購入リンクと一致するよう、同じく空白を落としてから作る。
+	 *
+	 * @param array<string, mixed> $offer
+	 */
+	private static function identity( array $offer ): string {
+		return OfferIdentity::of(
+			array(
+				'external_id' => trim( ScalarField::string( $offer, 'external_id' ) ),
+				'regular_url' => trim( ScalarField::string( $offer, 'regular_url' ) ),
+			)
+		);
 	}
 
 	/**

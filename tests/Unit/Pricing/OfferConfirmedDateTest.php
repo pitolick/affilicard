@@ -87,6 +87,32 @@ final class OfferConfirmedDateTest extends TestCase {
 		$this->assertSame( '2026-11-01', $got[0]['offers'][0]['confirmed_on'] );
 	}
 
+	public function test_前後の空白だけ違う身元とURLは同じ購入リンクとして確認日を引き継ぐ(): void {
+		$stored = array(
+			self::listing(
+				array(
+					'external_id'  => 'SID1',
+					'regular_url'  => 'https://video.unext.jp/title/SID1',
+					'confirmed_on' => '2026-10-03',
+				)
+			),
+		);
+		$got    = OfferConfirmedDate::stamp(
+			$stored,
+			array(
+				self::listing(
+					array(
+						'external_id' => ' SID1 ',
+						'regular_url' => ' https://video.unext.jp/title/SID1 ',
+					)
+				),
+			),
+			self::TODAY
+		);
+
+		$this->assertSame( '2026-10-03', $got[0]['offers'][0]['confirmed_on'] );
+	}
+
 	public function test_アフィリエイトURLを変えたら今日にする(): void {
 		$stored = array(
 			self::listing(
