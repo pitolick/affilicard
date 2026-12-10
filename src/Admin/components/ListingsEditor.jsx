@@ -127,7 +127,21 @@ function emptyOffer() {
 		fetch_status: '',
 		last_fetched_at: '',
 		last_verified_at: '',
+		confirmed_on: '',
 	};
+}
+
+/**
+ * 今日の日付（`YYYY-MM-DD`・閲覧しているブラウザの時刻）。購入リンクの「確認日」に入れる。
+ *
+ * @param {Date} [now] 現在時刻（テスト用）
+ * @return {string} 今日の日付
+ */
+export function todayYmd(now = new Date()) {
+	const pad = (n) => String(n).padStart(2, '0');
+	return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(
+		now.getDate()
+	)}`;
 }
 
 /**
@@ -888,6 +902,30 @@ function OffersEditor({
 								)}
 								onChange={(v) => updateOffer(i, { points: v })}
 							/>
+							<div className="affilicard-offer__confirmed">
+								<TextControl
+									type="date"
+									label={__('確認日', 'affilicard')}
+									value={offer.confirmed_on ?? ''}
+									help={__(
+										'この購入リンク（作品ページ・提供形態）を確かめた日。プラットフォームの「カードの注意文」の {date} に年月で出ます（例: ○○年○月時点）。空のまま保存すると、新しい購入リンクと URL を変えた購入リンクには保存した日が入ります。',
+										'affilicard'
+									)}
+									onChange={(v) =>
+										updateOffer(i, { confirmed_on: v })
+									}
+								/>
+								<Button
+									variant="secondary"
+									onClick={() =>
+										updateOffer(i, {
+											confirmed_on: todayYmd(),
+										})
+									}
+								>
+									{__('今日確かめた', 'affilicard')}
+								</Button>
+							</div>
 							<TextControl
 								label={__('画像 URL', 'affilicard')}
 								value={offer.image_url ?? ''}

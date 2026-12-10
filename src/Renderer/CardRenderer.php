@@ -5,6 +5,7 @@ namespace Affilicard\Renderer;
 
 use Affilicard\Platform\PlatformDefinition;
 use Affilicard\Pricing\LegacyOffer;
+use Affilicard\Pricing\OfferConfirmedDate;
 use Affilicard\Pricing\OfferSelector;
 use Affilicard\Pricing\OfferUrl;
 use Affilicard\Pricing\PriceFreshness;
@@ -236,6 +237,9 @@ final class CardRenderer {
 			$notes .= $this->renderTimestamp( $visible_listings );
 		}
 		$notes .= $this->renderAttribution( $visible_listings, $is_available, $image['code'] );
+		if ( $is_available ) {
+			$notes .= $this->renderPlatformNotes( $visible_listings, isset( $product['modified'] ) ? (string) $product['modified'] : '' );
+		}
 		if ( '' !== $notes ) {
 			$html .= '<div class="affilicard-card__notes"><ul class="affilicard-card__notes-list">' . $notes . '</ul></div>';
 		}
@@ -455,6 +459,61 @@ final class CardRenderer {
 		$html = '';
 		foreach ( array_keys( $texts ) as $text ) {
 			$html .= '<li class="affilicard-card__note affilicard-card__attribution">' . esc_html( (string) $text ) . '</li>';
+		}
+		return $html;
+	}
+
+	/**
+	 * プラットフォームの注意文（{@see PlatformDefinition::$cardNote}）を、そのプラットフォームの購入リンクを
+	 * カードに出しているときだけ添える（例: U-NEXT の「本ページの情報は○○年○月時点のものです。…」）。
+	 *
+	 * `{date}` は、そのプラットフォームでカードに出している購入リンクの確認日（`confirmed_on`）のうち
+	 * **いちばん古いもの**の年月にする（新しい方に合わせると、確かめていない購入リンクまで新しい時点に見える）。
+	 * 確認日の無い購入リンク（この項目より前に作ったもの）しか無ければ、商品の更新日を使う。
+	 * どちらも無いのに `{date}` を含む注意文は出さない（時点の無い「○○時点」を出さない）。
+	 * 同じ文面は 1 回だけ出す。
+	 *
+	 * @param list<array{listing: array<string, mixed>, offer: array<string, mixed>, platform: PlatformDefinition}> $entries  visibleListings() の戻り
+	 * @param string                                                                                                $modified 商品の更新日時（post_modified・`Y-m-d H:i:s`）
+	 */
+	private function renderPlatformNotes( array $entries, string $modified ): string {
+		$dates = array();
+		$order = array();
+		foreach ( $entries as $entry ) {
+			$platform = $entry['platform'];
+			if ( '' === $platform->cardNote ) {
+				continue;
+			}
+			$code = $platform->code;
+			if ( ! isset( $order[ $code ] ) ) {
+				$order[ $code ] = $platform;
+				$dates[ $code ] = array();
+			}
+			$date = OfferConfirmedDate::normalise( $entry['offer'][ OfferConfirmedDate::FIELD ] ?? '' );
+			if ( '' !== $date ) {
+				$dates[ $code ][] = $date;
+			}
+		}
+
+		$fallback = OfferConfirmedDate::normalise( substr( trim( $modified ), 0, 10 ) );
+		$texts    = array();
+		foreach ( $order as $code => $platform ) {
+			$known = $dates[ $code ];
+			sort( $known );
+			$date = array() !== $known ? $known[0] : $fallback;
+			$note = $platform->cardNote;
+			if ( str_contains( $note, PlatformDefinition::PLACEHOLDER_DATE ) ) {
+				if ( '' === $date ) {
+					continue;
+				}
+				$note = str_replace( PlatformDefinition::PLACEHOLDER_DATE, OfferConfirmedDate::yearMonth( $date ), $note );
+			}
+			$texts[ $note ] = true;
+		}
+
+		$html = '';
+		foreach ( array_keys( $texts ) as $text ) {
+			$html .= '<li class="affilicard-card__note affilicard-card__platform-note">' . esc_html( (string) $text ) . '</li>';
 		}
 		return $html;
 	}

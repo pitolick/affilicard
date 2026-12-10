@@ -6,6 +6,7 @@ namespace Affilicard\Rest;
 use Affilicard\Content\AdultDetection;
 use Affilicard\LinkCheck\LinkStatus;
 use Affilicard\Pricing\FetchStatus;
+use Affilicard\Pricing\OfferConfirmedDate;
 use Affilicard\Pricing\LegacyOffer;
 use Affilicard\Pricing\OfferSelector;
 use Affilicard\Stock\StockStatus;
@@ -458,6 +459,9 @@ final class ProductSchema {
 				LinkStatus::FIELD_STATUS     => LinkStatus::normaliseStatus( $offer[ LinkStatus::FIELD_STATUS ] ?? '' ),
 				LinkStatus::FIELD_GONE_COUNT => LinkStatus::normaliseCount( $offer[ LinkStatus::FIELD_GONE_COUNT ] ?? '0' ),
 				LinkStatus::FIELD_CHECKED_AT => (string) sanitize_text_field( self::stringField( $offer, LinkStatus::FIELD_CHECKED_AT ) ),
+				// 確認日（Y-m-d）。運用者がこの購入リンクを確かめた日で、カードの注意文の {date} に使う。
+				// 空なら保存の前に OfferConfirmedDate::stamp() が決める（新しい・URL を変えた購入リンクは今日）。
+				OfferConfirmedDate::FIELD    => OfferConfirmedDate::normalise( $offer[ OfferConfirmedDate::FIELD ] ?? '' ),
 			);
 			// 「表示に戻す」（生存確認の結果を白紙にする）の依頼。保存の前に OfferStatusReset が読んで消す。
 			if ( LinkStatus::isResetRequested( $offer ) ) {

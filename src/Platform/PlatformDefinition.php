@@ -23,6 +23,14 @@ final class PlatformDefinition {
 	public const PLACEHOLDER_SEP     = '{sep}';
 
 	/**
+	 * カードの注意文（{@see self::$cardNote}）の差し込み口。購入リンクの確認日（`confirmed_on`）の年月に置き換える。
+	 */
+	public const PLACEHOLDER_DATE = '{date}';
+
+	/** カードの注意文の長さの上限（文字数）。 */
+	public const CARD_NOTE_MAX_LENGTH = 300;
+
+	/**
 	 * @param list<string> $applicableTypes 適用可能な商品タイプコード（例: ['ebook'], ['generic', 'ebook']）
 	 * @param string       $linkTemplate    アフィリエイトリンクの組み立て方（空＝使わない）。{@see self::applyLinkTemplate()}
 	 * @param list<string> $linkHosts       テンプレートを適用してよい作品 URL のホスト（空＝使わない）
@@ -31,6 +39,9 @@ final class PlatformDefinition {
 	 *                                      カードの見た目は変えない（{@see \Affilicard\Pricing\OfferUrl::linkKind()}）
 	 * @param string       $linkCheck       作品ページの生存確認の方法（{@see \Affilicard\LinkCheck\LinkCheckMethod}。#199）。
 	 *                                      確かめるのは linkHosts に一致する作品ページだけ
+	 * @param string       $cardNote        このプラットフォームの購入リンクをカードに出すときに添える注意文（空＝出さない）。
+	 *                                      `{date}` は購入リンクの確認日の年月（例「2026年12月」）に置き換える。
+	 *                                      サービスの規約が求める「○年○月時点の情報です」などに使う
 	 */
 	public function __construct(
 		public readonly string $code,
@@ -47,7 +58,8 @@ final class PlatformDefinition {
 		public readonly string $linkTemplate = '',
 		public readonly array $linkHosts = array(),
 		public readonly bool $affiliate = true,
-		public readonly string $linkCheck = LinkCheckMethod::NONE
+		public readonly string $linkCheck = LinkCheckMethod::NONE,
+		public readonly string $cardNote = ''
 	) {
 		if ( '' === $this->code ) {
 			throw new InvalidArgumentException( 'PlatformDefinition: code must not be empty.' );
@@ -74,6 +86,7 @@ final class PlatformDefinition {
 			'linkHosts'        => $this->linkHosts,
 			'affiliate'        => $this->affiliate,
 			'linkCheck'        => $this->linkCheck,
+			'cardNote'         => $this->cardNote,
 		);
 	}
 
@@ -212,6 +225,21 @@ final class PlatformDefinition {
 	}
 
 	/**
+	 * カードの注意文を正規化する。文字列以外は空、タグを除いて改行などの空白を詰め（1 行の注記として出す）、
+	 * 前後の空白を落として {@see self::CARD_NOTE_MAX_LENGTH} 文字で切る。
+	 */
+	public static function normaliseCardNote( mixed $value ): string {
+		if ( ! is_string( $value ) ) {
+			return '';
+		}
+		// sanitize_text_field() と同じく、タグを除いて空白（改行・タブ）を 1 つの空白に詰める。
+		// WP 関数に頼らないのは、option を読むだけの箇所（PlatformConfig::all()）でも通るため。
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.strip_tags_strip_tags -- WP 関数を呼ばない（上の理由）。出力は esc_html で逃がす。
+		$note = trim( (string) preg_replace( '/\s+/u', ' ', strip_tags( $value ) ) );
+		return mb_substr( $note, 0, self::CARD_NOTE_MAX_LENGTH );
+	}
+
+	/**
 	 * 真偽値として読む。文字列の `'false'` / `'0'` / `''` は false（REST やフォームから文字列で届いても取り違えない）。
 	 */
 	private static function toBool( mixed $value ): bool {
@@ -266,7 +294,9 @@ final class PlatformDefinition {
 			// 欠損は「アフィリエイトあり」（この設定より前に保存したプラットフォームは、すべて提携ありの前提）。
 			isset( $data['affiliate'] ) ? self::toBool( $data['affiliate'] ) : true,
 			// 欠損・知らない値は「確認しない」（この設定より前に保存したプラットフォームは確認しない）。
-			LinkCheckMethod::normalise( $data['linkCheck'] ?? LinkCheckMethod::NONE )
+			LinkCheckMethod::normalise( $data['linkCheck'] ?? LinkCheckMethod::NONE ),
+			// 欠損は「注意文なし」（この設定より前に保存したプラットフォームはカードの見た目を変えない）。
+			self::normaliseCardNote( $data['cardNote'] ?? '' )
 		);
 	}
 }
