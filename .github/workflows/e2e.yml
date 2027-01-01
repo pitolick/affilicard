@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# 同じ PR に続けて push したら、古いコミットの実行を取り消す（結果が要るのは最新の head だけ）。
+# main への push は run ごとに別のグループにして取り消さない（マージコミットの結果を後から確かめるため）。
+concurrency:
+  group: e2e-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   e2e:
     runs-on: ubuntu-latest

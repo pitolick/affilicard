@@ -4,9 +4,18 @@ name: PR Preview - Build
 # 読み取り権限のみで動くため fork PR でも安全（公開は pr-preview-publish.yml が担当）。
 # git:directory 方式と違い build/ + vendor/ を含むため、React/Block も Playground で動作確認できる。
 
+# PR 本文の編集（edited）では動かさない。本文はレビューの bot なども書き換えるので、同じコミットの zip を
+# 何度も作り直していた（2026-12 は 67 回）。ボタンは本文ではなくコメントに置くので（pr-preview-publish.yml の
+# mode: comment）、本文が上書きされても消えない。
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened]
+
+# 続けて push したら古いビルドを取り消す。古いビルドが後から完了すると、公開側が「PR の最新の head と
+# 合わない」として失敗する。取り消したビルドの公開は、公開側が成功扱いでスキップする。
+concurrency:
+  group: pr-preview-build-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   build:
